@@ -1,0 +1,16 @@
+Flask==3.0.3
+Flask-SQLAlchemy==3.1.1
+Flask-JWT-Extended==4.7.1
+SQLAlchemy==2.0.31
+alembic==1.13.2
+psycopg2-binary==2.9.10
+python-dotenv==1.0.1
+click==8.1.7
+argon2-cffi==25.1.0
+cryptography==44.0.1
+PyMuPDF==1.24.14
+celery==5.4.0
+pywin32>=308; sys_platform == "win32"
+flower==2.0.1
+packaging>=23.0
+redis>=5.0.0

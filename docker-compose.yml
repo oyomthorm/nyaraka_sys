@@ -1,0 +1,96 @@
+# Nyaraka container stack: postgres, redis, api, celery-worker, flower, nginx.
+#
+# Ports on host:
+#   8080 -> nginx (HTTP front door, proxies to api and flower)
+#   5433 -> postgres (host-only access for inspection; native 5432 stays free)
+#
+# Usage:
+#   docker compose build
+#   docker compose up -d
+#   docker compose logs -f celery-worker
+#   docker compose exec api flask nyaraka create-admin --email admin@example.com --password <pw>
+#   docker compose down             # keeps volumes
+#   docker compose down -v          # nukes volumes (fresh start)
+
+services:
+  postgres:
+    image: postgres:17
+    environment:
+      POSTGRES_USER: nyaraka
+      POSTGRES_PASSWORD: devpassword
+      POSTGRES_DB: nyaraka
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    ports:
+      - "5433:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U nyaraka -d nyaraka"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  redis:
+    image: redis:7-alpine
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  api:
+    restart: unless-stopped
+    build: .
+    env_file: .env.docker
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    command: >
+      sh -c "alembic upgrade head && flask run --host=0.0.0.0 --port=5000"
+    volumes:
+      - ./storage:/app/storage
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:5000/readyz')"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+
+  celery-worker:
+    restart: unless-stopped
+    build: .
+    env_file: .env.docker
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    command: >
+      celery -A nyaraka_worker.celery_app worker --loglevel=info --concurrency=4
+    volumes:
+      - ./storage:/app/storage
+
+  flower:
+    restart: unless-stopped
+    build: .
+    env_file: .env.docker
+    depends_on:
+      redis:
+        condition: service_healthy
+    command: >
+      celery -A nyaraka_worker.celery_app flower --port=5555 --basic_auth=admin:changeme
+
+  nginx:
+    restart: unless-stopped
+    image: nginx:1.27-alpine
+    depends_on:
+      - api
+      - flower
+    ports:
+      - "8080:80"
+    volumes:
+      - ./nginx/nginx.conf:/etc/nginx/conf.d/default.conf:ro
+
+volumes:
+  postgres_data:
+
