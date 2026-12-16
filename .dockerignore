@@ -10,3 +10,6 @@ storage/
 tests/
 *.egg-info/
 .pytest_cache/
+*.env
+.env.prod
+.env.prod.mark

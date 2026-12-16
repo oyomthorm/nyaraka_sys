@@ -38,7 +38,7 @@ Enforced by nyaraka/middleware/rbac.py decorators on every route.
 |--------|-------|----------|
 | NYARAKA_SECRET_KEY | Flask signing, docker secret | quarterly |
 | NYARAKA_JWT_SECRET | JWT signing | quarterly |
-| NYARAKA_MASTER_KEY | payload AEAD encryption, **only in nyaraka-mark** | yearly, dual-key overlap |
+| NYARAKA_MASTER_KEY | payload AEAD encryption, **only in nyaraka-mark and nyaraka-decode** | yearly, dual-key overlap |
 | POSTGRES_PASSWORD | db | quarterly |
 
 **nyaraka-web never has NYARAKA_MASTER_KEY.** Only nyaraka-mark can

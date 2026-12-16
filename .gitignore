@@ -40,3 +40,7 @@ deploy/certs/
 
 
 
+
+# Prod mark-worker env (contains MASTER_KEY)
+.env.prod.mark
+

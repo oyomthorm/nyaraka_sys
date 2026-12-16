@@ -52,7 +52,9 @@ services:
   nyaraka-mark:
     build: .
     restart: unless-stopped
-    env_file: .env.prod
+    env_file:
+      - .env.prod
+      - .env.prod.mark
     environment:
       DATABASE_URL: postgresql://${POSTGRES_USER:-nyaraka}:${POSTGRES_PASSWORD}@nyaraka-db:5432/${POSTGRES_DB:-nyaraka}
       REDIS_URL: redis://nyaraka-redis:6379/0
@@ -67,7 +69,9 @@ services:
   nyaraka-decode:
     build: .
     restart: unless-stopped
-    env_file: .env.prod
+    env_file:
+      - .env.prod
+      - .env.prod.mark
     environment:
       DATABASE_URL: postgresql://${POSTGRES_USER:-nyaraka}:${POSTGRES_PASSWORD}@nyaraka-db:5432/${POSTGRES_DB:-nyaraka}
       REDIS_URL: redis://nyaraka-redis:6379/0
