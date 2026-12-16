@@ -1,4 +1,4 @@
-# Python
+﻿# Python
 __pycache__/
 *.py[cod]
 *.egg-info/
@@ -25,3 +25,18 @@ Thumbs.db
 storage/
 *.db
 .env.docker
+*.pdf
+leaked*
+alice*
+contract*
+control/
+
+# Docker prod
+.env.prod
+deploy/certs/
+
+# Celery filesystem broker state (runtime artifacts)
+.celery/
+
+
+

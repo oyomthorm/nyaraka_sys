@@ -1,10 +1,11 @@
 """Method registry: name -> WatermarkMethod instance."""
 from nyaraka_engine.base import WatermarkMethod
-from nyaraka_engine.methods import aegis_freq, homoglyph, pymupdf_text
+from nyaraka_engine.methods import aegis_freq, dct_page_image, homoglyph, pymupdf_text
 
 _METHODS: dict[str, WatermarkMethod] = {
-    aegis_freq.AegisFreqMethod.name: aegis_freq.AegisFreqMethod(),
+    dct_page_image.DctPageImageMethod.name: dct_page_image.DctPageImageMethod(),
     pymupdf_text.PyMuPDFTextMethod.name: pymupdf_text.PyMuPDFTextMethod(),
+    aegis_freq.AegisFreqMethod.name: aegis_freq.AegisFreqMethod(),
     homoglyph.HomoglyphMethod.name: homoglyph.HomoglyphMethod(),
 }
 

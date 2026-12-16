@@ -1,0 +1,428 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Nyaraka</title>
+<link rel="icon" href="data:,">
+<style>
+  *,*::before,*::after { box-sizing: border-box; }
+  body { margin: 0; font-family: system-ui, -apple-system, Segoe UI, sans-serif; background: #0f1115; color: #e6e8ec; min-height: 100vh; }
+  code { background: #1c2028; padding: 1px 6px; border-radius: 4px; font-family: ui-monospace, Consolas, monospace; font-size: 13px; }
+  .topbar { display: flex; align-items: center; gap: 16px; padding: 12px 24px; border-bottom: 1px solid #2a2f3a; background: #14171c; }
+  .topbar .brand { font-weight: 700; font-size: 18px; letter-spacing: 0.5px; color: #9ad4ff; }
+  .topbar .spacer { flex: 1; }
+  .topbar .whoami { color: #a0a6b4; font-size: 14px; }
+  main { max-width: 900px; margin: 0 auto; padding: 32px 24px; }
+  .card { background: #1a1e25; border: 1px solid #2a2f3a; border-radius: 8px; padding: 20px 24px; margin-bottom: 20px; }
+  .card h2 { margin: 0 0 16px; font-size: 16px; color: #c7ccd6; font-weight: 600; }
+  .muted { color: #6b7280; }
+  label { display: block; margin-bottom: 12px; color: #c7ccd6; font-size: 14px; }
+  label > input, label > select { display: block; width: 100%; margin-top: 4px; padding: 8px 10px; background: #0f1115; border: 1px solid #2a2f3a; color: #e6e8ec; border-radius: 4px; font-size: 14px; }
+  input[type=file] { color: #c7ccd6; font-size: 14px; margin-bottom: 8px; }
+  fieldset { border: 1px solid #2a2f3a; border-radius: 4px; padding: 10px 14px; margin: 0 0 12px; }
+  legend { color: #a0a6b4; font-size: 13px; padding: 0 6px; }
+  .checks { display: flex; flex-wrap: wrap; gap: 10px 20px; }
+  .checks .check { display: flex; align-items: center; gap: 6px; font-size: 14px; }
+  button { cursor: pointer; border: none; border-radius: 4px; padding: 8px 16px; font-size: 14px; font-weight: 500; }
+  .btn-primary { background: #2b6cb0; color: #fff; }
+  .btn-primary:hover { background: #2c5282; }
+  .btn-small { padding: 4px 10px; font-size: 13px; background: #2a2f3a; color: #c7ccd6; }
+  .btn-small:hover { background: #353b48; }
+  .btn-danger { background: #7b1f1f; color: #fff; }
+  .btn-danger:hover { background: #9b2226; }
+  table { width: 100%; border-collapse: collapse; font-size: 14px; }
+  th, td { padding: 8px 10px; text-align: left; border-bottom: 1px solid #2a2f3a; }
+  th { color: #a0a6b4; font-weight: 600; font-size: 13px; }
+  .tabs { display: flex; gap: 4px; margin-bottom: 16px; border-bottom: 1px solid #2a2f3a; }
+  .tab-btn { background: none; color: #a0a6b4; padding: 10px 16px; border-radius: 0; border-bottom: 2px solid transparent; margin-bottom: -1px; }
+  .tab-btn:hover { color: #e6e8ec; }
+  .tab-btn.active { color: #9ad4ff; border-bottom-color: #9ad4ff; }
+  .login-card { max-width: 360px; margin: 80px auto; text-align: center; }
+  .login-card h1 { color: #9ad4ff; margin: 0 0 4px; }
+  .login-card form { text-align: left; margin-top: 24px; }
+  .status { display: inline-block; padding: 2px 8px; border-radius: 3px; font-size: 12px; background: #2a2f3a; color: #a0a6b4; }
+  .status.pending { background: #3a3520; color: #e5c07b; }
+  .status.done, .status.high { background: #1f3a2b; color: #7ee787; }
+  .status.failed, .status.low { background: #3a2020; color: #f28b82; }
+  .status.none { background: #2a2f3a; color: #a0a6b4; }
+  .results { padding: 12px; border: 1px dashed #2a2f3a; border-radius: 4px; min-height: 60px; font-size: 14px; }
+  .dist-row, .verdict { padding: 8px 0; border-bottom: 1px solid #2a2f3a; display: flex; gap: 12px; align-items: center; }
+  .dist-row:last-child, .verdict:last-child { border-bottom: none; }
+  .verdict { flex-direction: column; align-items: flex-start; gap: 6px; }
+  #toasts { position: fixed; top: 20px; right: 20px; display: flex; flex-direction: column; gap: 8px; z-index: 1000; }
+  .toast { padding: 10px 16px; border-radius: 4px; font-size: 14px; color: #fff; box-shadow: 0 4px 12px rgba(0,0,0,0.4); max-width: 320px; }
+  .toast.info { background: #2b6cb0; }
+  .toast.success { background: #1f6f3f; }
+  .toast.error { background: #9b2226; }
+</style>
+</head>
+<body>
+<header class="topbar">
+  <div class="brand">Nyaraka</div>
+  <div class="spacer"></div>
+  <span id="whoami" class="whoami"></span>
+  <button id="logout-btn" class="btn-small" hidden>Log out</button>
+</header>
+<main>
+  <section id="login-view">
+    <div class="login-card">
+      <h1>Nyaraka</h1>
+      <p class="muted">Forensic document distribution</p>
+      <form id="login-form">
+        <label>Email <input type="email" name="email" required autocomplete="username"></label>
+        <label>Password <input type="password" name="password" required autocomplete="current-password"></label>
+        <button type="submit" class="btn-primary" style="width:100%">Log in</button>
+      </form>
+    </div>
+  </section>
+  <section id="main-view" hidden>
+    <nav class="tabs">
+      <button class="tab-btn" data-tab="documents">Documents</button>
+      <button class="tab-btn" data-tab="recipients">Recipients</button>
+      <button class="tab-btn" data-tab="distribute">Distribute</button>
+      <button class="tab-btn" data-tab="forensics">Forensics</button>
+    </nav>
+    <div id="tab-documents" class="tab-content">
+      <div class="card">
+        <h2>Upload a document</h2>
+        <form id="upload-form">
+          <input type="file" id="upload-file" accept="application/pdf" required>
+          <button type="submit" class="btn-primary">Upload</button>
+        </form>
+      </div>
+      <div class="card">
+        <h2>Documents</h2>
+        <table><thead><tr><th>ID</th><th>Filename</th><th>Uploaded</th><th></th></tr></thead>
+        <tbody id="documents-tbody"><tr><td colspan="4" class="muted">Loading...</td></tr></tbody></table>
+      </div>
+    </div>
+    <div id="tab-recipients" class="tab-content" hidden>
+      <div class="card">
+        <h2>Add a recipient</h2>
+        <form id="recipient-form">
+          <label>Name <input type="text" name="name" required></label>
+          <label>Email <input type="email" name="email" required></label>
+          <button type="submit" class="btn-primary">Add</button>
+        </form>
+      </div>
+      <div class="card">
+        <h2>Recipients</h2>
+        <table><thead><tr><th>Name</th><th>Email</th><th></th></tr></thead>
+        <tbody id="recipients-tbody"><tr><td colspan="3" class="muted">Loading...</td></tr></tbody></table>
+      </div>
+    </div>
+    <div id="tab-distribute" class="tab-content" hidden>
+      <div class="card">
+        <h2>Distribute a document</h2>
+        <form id="distribute-form">
+          <label>Document
+            <select id="distribute-doc" required><option value="">-- pick a document --</option></select>
+          </label>
+          <label>Method
+            <select id="distribute-method">
+              <option value="pymupdf_text">pymupdf_text (default)</option>
+              <option value="homoglyph">homoglyph</option>
+            </select>
+          </label>
+          <fieldset><legend>Recipients</legend><div id="distribute-recipients" class="checks"><span class="muted">Loading...</span></div></fieldset>
+          <button type="submit" class="btn-primary">Distribute</button>
+        </form>
+      </div>
+      <div class="card">
+        <h2>Distributions</h2>
+        <div id="distribute-results" class="results muted">No distributions yet.</div>
+      </div>
+    </div>
+    <div id="tab-forensics" class="tab-content" hidden>
+      <div class="card">
+        <h2>Forensic attribution</h2>
+        <p class="muted">Upload a leaked copy. The system recovers the fingerprint and identifies the recipient.</p>
+        <form id="evidence-form">
+          <input type="file" id="evidence-file" accept="application/pdf" required>
+          <button type="submit" class="btn-primary">Submit evidence</button>
+        </form>
+      </div>
+      <div class="card">
+        <h2>Verdict</h2>
+        <div id="forensics-result" class="results muted">No evidence submitted yet.</div>
+      </div>
+    </div>
+  </section>
+</main>
+<div id="toasts"></div>
+<script>
+var token = localStorage.getItem("nyaraka.token") || "";
+var email = localStorage.getItem("nyaraka.email") || "";
+var lastDocs = [];
+var lastRecs = [];
+
+function $(s) { return document.querySelector(s); }
+function $$(s) { return Array.from(document.querySelectorAll(s)); }
+function esc(s) { return String(s == null ? "" : s).replace(/[&<>"]/g, function(c) {
+  return { "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;" }[c];
+}); }
+function toast(msg, kind) {
+  var el = document.createElement("div");
+  el.className = "toast " + (kind || "info");
+  el.textContent = msg;
+  document.getElementById("toasts").appendChild(el);
+  setTimeout(function() { el.remove(); }, 4000);
+}
+function fmtDate(iso) {
+  if (!iso) return "";
+  try { return new Date(iso).toLocaleString(); } catch (e) { return iso; }
+}
+
+function api(path, opts) {
+  opts = opts || {};
+  var headers = opts.headers || {};
+  if (token) headers["Authorization"] = "Bearer " + token;
+  var body = opts.body;
+  if (opts.json) {
+    headers["Content-Type"] = "application/json";
+    body = JSON.stringify(opts.json);
+  }
+  return fetch(path, { method: opts.method || "GET", headers: headers, body: body }).then(function(res) {
+    if (res.status === 401) {
+      setToken("");
+      throw new Error("Session expired. Please log in again.");
+    }
+    if (res.status === 204) return null;
+    if (!res.ok) {
+      return res.text().then(function(t) {
+        var msg = t;
+        try { msg = JSON.parse(t).error.message; } catch (e) {}
+        throw new Error(msg || ("HTTP " + res.status));
+      });
+    }
+    var ct = res.headers.get("content-type") || "";
+    if (ct.indexOf("application/json") >= 0) return res.json();
+    return res.blob();
+  });
+}
+
+function setToken(t) {
+  token = t || "";
+  if (token) localStorage.setItem("nyaraka.token", token);
+  else localStorage.removeItem("nyaraka.token");
+  renderAuth();
+}
+function setEmail(e) {
+  email = e || "";
+  if (email) localStorage.setItem("nyaraka.email", email);
+  else localStorage.removeItem("nyaraka.email");
+  renderAuth();
+}
+function renderAuth() {
+  var authed = !!token;
+  document.getElementById("login-view").hidden = authed;
+  document.getElementById("main-view").hidden = !authed;
+  document.getElementById("whoami").textContent = authed ? email : "";
+  document.getElementById("logout-btn").hidden = !authed;
+  if (authed) loadAll();
+}
+
+function switchTab(name) {
+  $$(".tab-btn").forEach(function(b) { b.classList.toggle("active", b.getAttribute("data-tab") === name); });
+  $$(".tab-content").forEach(function(t) { t.hidden = t.id !== "tab-" + name; });
+  if (name === "documents") loadDocuments();
+  if (name === "recipients") loadRecipients();
+  if (name === "distribute") { loadDocuments(); loadRecipients(); }
+}
+function loadAll() { loadDocuments(); loadRecipients(); }
+
+function loadDocuments() {
+  return api("/documents").then(function(docs) {
+    lastDocs = docs || [];
+    var tbody = document.getElementById("documents-tbody");
+    if (!lastDocs.length) tbody.innerHTML = "<tr><td colspan=4 class=muted>No documents yet</td></tr>";
+    else tbody.innerHTML = lastDocs.map(function(d) {
+      return "<tr><td><code>" + esc(String(d.id).slice(0,8)) + "</code></td><td>" + esc(d.filename) + "</td><td>" + esc(fmtDate(d.uploaded_at)) + "</td><td><button class=btn-small data-action=distribute data-id=\"" + esc(d.id) + "\">Distribute</button></td></tr>";
+    }).join("");
+    var sel = document.getElementById("distribute-doc");
+    if (sel) {
+      var cur = sel.value;
+      sel.innerHTML = "<option value=\"\">-- pick a document --</option>" + lastDocs.map(function(d) {
+        return "<option value=\"" + esc(d.id) + "\">" + esc(d.filename || d.id) + "</option>";
+      }).join("");
+      if (cur) sel.value = cur;
+    }
+  }).catch(function(e) { toast(e.message, "error"); });
+}
+function uploadDocument(file) {
+  var fd = new FormData();
+  fd.append("file", file);
+  return api("/documents", { method: "POST", body: fd }).then(function(d) {
+    toast("Uploaded " + (d.filename || d.id), "success");
+    loadDocuments();
+  }).catch(function(e) { toast(e.message, "error"); });
+}
+
+function loadRecipients() {
+  return api("/recipients").then(function(rs) {
+    lastRecs = rs || [];
+    var tbody = document.getElementById("recipients-tbody");
+    if (!lastRecs.length) tbody.innerHTML = "<tr><td colspan=3 class=muted>No recipients yet</td></tr>";
+    else tbody.innerHTML = lastRecs.map(function(r) {
+      return "<tr><td>" + esc(r.name) + "</td><td>" + esc(r.email) + "</td><td><button class=btn-small data-action=del-recipient data-id=\"" + esc(r.id) + "\">Delete</button></td></tr>";
+    }).join("");
+    var box = document.getElementById("distribute-recipients");
+    if (box) {
+      if (!lastRecs.length) box.innerHTML = "<span class=muted>No recipients. Add one in the Recipients tab.</span>";
+      else box.innerHTML = lastRecs.map(function(r) {
+        return "<label class=check><input type=checkbox value=\"" + esc(r.id) + "\"> " + esc(r.name || r.email) + "</label>";
+      }).join("");
+    }
+  }).catch(function(e) { toast(e.message, "error"); });
+}
+function addRecipient(name, mail) {
+  return api("/recipients", { method: "POST", json: { name: name, email: mail } }).then(function() {
+    toast("Added " + mail, "success");
+    loadRecipients();
+  }).catch(function(e) { toast(e.message, "error"); });
+}
+function deleteRecipient(id) {
+  if (!confirm("Delete this recipient?")) return;
+  api("/recipients/" + id, { method: "DELETE" }).then(function() {
+    toast("Deleted", "success");
+    loadRecipients();
+  }).catch(function(e) { toast(e.message, "error"); });
+}
+
+function submitDistribute() {
+  var docId = document.getElementById("distribute-doc").value;
+  if (!docId) { toast("Pick a document first", "error"); return; }
+  var ids = $$("#distribute-recipients input[type=checkbox]:checked").map(function(cb) { return cb.value; });
+  if (!ids.length) { toast("Pick at least one recipient", "error"); return; }
+  var method = document.getElementById("distribute-method").value;
+  api("/documents/" + docId + "/distribute", { method: "POST", json: { recipient_ids: ids, method: method } }).then(function(res) {
+    toast("Queued " + (res.queued || 0) + " distribution(s)", "success");
+    pollDist(docId, res.distribution_ids || []);
+  }).catch(function(e) { toast(e.message, "error"); });
+}
+function pollDist(docId, distIds) {
+  var box = document.getElementById("distribute-results");
+  box.classList.remove("muted");
+  box.innerHTML = distIds.map(function(id) {
+    return "<div class=dist-row id=\"dist-" + esc(id) + "\"><code>" + esc(id.slice(0,8)) + "</code><span class=status>queued</span></div>";
+  }).join("");
+  var n = 0;
+  var timer = setInterval(function() {
+    n++;
+    if (n > 60) { clearInterval(timer); return; }
+    api("/documents/" + docId + "/distributions").then(function(rows) {
+      var allDone = true;
+      (rows || []).forEach(function(r) {
+        if (distIds.indexOf(r.id) < 0) return;
+        var el = document.getElementById("dist-" + r.id);
+        if (!el) return;
+        var s = el.querySelector(".status");
+        s.textContent = r.status;
+        s.className = "status " + r.status;
+        if (r.status === "pending") allDone = false;
+        if (r.status === "done" && !el.querySelector(".dl-btn")) {
+          var b = document.createElement("button");
+          b.className = "btn-small dl-btn";
+          b.textContent = "Download";
+          b.onclick = function() { downloadMarked(r.id); };
+          el.appendChild(b);
+        }
+      });
+      if (allDone) clearInterval(timer);
+    }).catch(function() { clearInterval(timer); });
+  }, 1000);
+}
+function downloadMarked(distId) {
+  api("/download/" + distId).then(function(blob) {
+    var url = URL.createObjectURL(blob);
+    var a = document.createElement("a");
+    a.href = url;
+    a.download = "nyaraka-" + distId.slice(0,8) + ".pdf";
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(function() { URL.revokeObjectURL(url); }, 1000);
+  }).catch(function(e) { toast(e.message, "error"); });
+}
+
+function submitEvidence(file) {
+  var fd = new FormData();
+  fd.append("file", file);
+  api("/forensics/decode", { method: "POST", body: fd }).then(function(res) {
+    toast("Evidence queued: " + String(res.evidence_id).slice(0,8), "success");
+    pollEvidence(res.evidence_id);
+  }).catch(function(e) { toast(e.message, "error"); });
+}
+function pollEvidence(evidenceId) {
+  var el = document.getElementById("forensics-result");
+  el.classList.remove("muted");
+  el.innerHTML = "<div>Evidence <code>" + esc(String(evidenceId).slice(0,8)) + "</code> <span class=status>queued</span></div>";
+  var n = 0;
+  var timer = setInterval(function() {
+    n++;
+    if (n > 60) { clearInterval(timer); return; }
+    api("/forensics/evidence/" + evidenceId).then(function(ev) {
+      if (ev.confidence && ev.confidence !== "") {
+        clearInterval(timer);
+        var matchedTxt = ev.matched_distribution_id
+          ? "<strong>Matched distribution:</strong> <code>" + esc(String(ev.matched_distribution_id).slice(0,8)) + "</code>"
+          : "<strong>No match</strong>";
+        el.innerHTML = "<div class=verdict>" +
+          "<div><strong>Evidence:</strong> <code>" + esc(String(evidenceId).slice(0,8)) + "</code></div>" +
+          "<div><strong>Confidence:</strong> <span class=\"status " + esc(ev.confidence) + "\">" + esc(ev.confidence) + "</span></div>" +
+          "<div>" + matchedTxt + "</div>" +
+          "</div>";
+      }
+    }).catch(function() { clearInterval(timer); });
+  }, 1000);
+}
+
+document.addEventListener("DOMContentLoaded", function() {
+  document.getElementById("login-form").addEventListener("submit", function(e) {
+    e.preventDefault();
+    var em = e.target.email.value.trim();
+    var pw = e.target.password.value;
+    api("/auth/login", { method: "POST", json: { email: em, password: pw } }).then(function(res) {
+      setToken(res.access_token);
+      setEmail(em);
+    }).catch(function(e) { toast(e.message, "error"); });
+  });
+  document.getElementById("logout-btn").addEventListener("click", function() { setToken(""); setEmail(""); });
+  $$(".tab-btn").forEach(function(b) { b.addEventListener("click", function() { switchTab(b.getAttribute("data-tab")); }); });
+  document.getElementById("upload-form").addEventListener("submit", function(e) {
+    e.preventDefault();
+    var inp = document.getElementById("upload-file");
+    if (!inp.files.length) { toast("Pick a file", "error"); return; }
+    uploadDocument(inp.files[0]); inp.value = "";
+  });
+  document.getElementById("recipient-form").addEventListener("submit", function(e) {
+    e.preventDefault();
+    addRecipient(e.target.name.value.trim(), e.target.email.value.trim());
+    e.target.reset();
+  });
+  document.getElementById("distribute-form").addEventListener("submit", function(e) { e.preventDefault(); submitDistribute(); });
+  document.getElementById("evidence-form").addEventListener("submit", function(e) {
+    e.preventDefault();
+    var inp = document.getElementById("evidence-file");
+    if (!inp.files.length) { toast("Pick a file", "error"); return; }
+    submitEvidence(inp.files[0]); inp.value = "";
+  });
+  document.getElementById("documents-tbody").addEventListener("click", function(e) {
+    var b = e.target.closest("button[data-action=distribute]");
+    if (!b) return;
+    switchTab("distribute");
+    setTimeout(function() { document.getElementById("distribute-doc").value = b.getAttribute("data-id"); }, 80);
+  });
+  document.getElementById("recipients-tbody").addEventListener("click", function(e) {
+    var b = e.target.closest("button[data-action=del-recipient]");
+    if (!b) return;
+    deleteRecipient(b.getAttribute("data-id"));
+  });
+  renderAuth();
+  if (token) switchTab("documents");
+});
+</script>
+</body>
+</html>
+

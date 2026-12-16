@@ -1,2 +1,1 @@
-"""Celery tasks for Nyaraka."""
-
+"""Task modules: mark (embed) and decode (extract)."""

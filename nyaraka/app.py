@@ -10,16 +10,17 @@ def create_app(config_object: str | None = None) -> Flask:
         from nyaraka.config import Config
         app.config.from_object(Config)
 
-    from nyaraka.extensions import db, jwt
+    from nyaraka.extensions import db, jwt, limiter
     db.init_app(app)
     jwt.init_app(app)
+    limiter.init_app(app)
 
     from nyaraka import models  # noqa: F401
 
     from nyaraka.blueprints.auth import bp as auth_bp
     from nyaraka.blueprints.distribution import bp as distribution_bp
     from nyaraka.blueprints.documents import bp as documents_bp
-    from nyaraka.blueprints.forensics import forensics_bp
+    from nyaraka.blueprints.forensics import bp as forensics_bp
     from nyaraka.blueprints.recipients import bp as recipients_bp
     app.register_blueprint(auth_bp)
     app.register_blueprint(documents_bp)
@@ -34,28 +35,6 @@ def create_app(config_object: str | None = None) -> Flask:
     def healthz():
         return {"status": "ok"}
 
-    @app.get("/")
-    def index():
-        return {
-            "service": "nyaraka",
-            "version": "0.1.0",
-            "docs": "docs/api-reference.md",
-            "endpoints": {
-                "health":      ["GET  /healthz", "GET  /readyz"],
-                "auth":        ["POST /auth/login", "POST /auth/refresh"],
-                "documents":   ["GET  /documents", "POST /documents", "GET /documents/<id>"],
-                "recipients":  ["GET  /recipients", "POST /recipients", "DELETE /recipients/<id>"],
-                "distribution":[
-                    "POST /documents/<id>/distribute",
-                    "GET  /documents/<id>/distributions",
-                    "GET  /download/<distribution_id>",
-                ],
-                "forensics":   [
-                    "POST /forensics/decode",
-                    "GET  /forensics/evidence/<id>",
-                ],
-            },
-        }
     @app.get("/readyz")
     def readyz():
         try:
@@ -65,4 +44,3 @@ def create_app(config_object: str | None = None) -> Flask:
         return {"status": "ok"}
 
     return app
-

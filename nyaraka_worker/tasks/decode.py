@@ -1,162 +1,133 @@
-"""Decode an evidence file: find the embedded fingerprint, attribute recipient."""
-from __future__ import annotations
-
+"""Decode task: extract a fingerprint from an evidence file and attribute."""
+from nyaraka.extensions import db
+from nyaraka.models.distribution import Distribution
+from nyaraka.models.document import Document
+from nyaraka.models.evidence import Evidence
+from nyaraka.models.recipient import Recipient
+from nyaraka.services import fingerprint, ledger, storage
 from nyaraka_worker.celery_app import celery_app
+from nyaraka_worker.runtime import get_flask_app
+from nyaraka_engine.registry import all_methods
 
 
-def _make_app():
-    from nyaraka.app import create_app
-    return create_app()
+@celery_app.task(name="nyaraka.decode_evidence", bind=True)
+def decode_evidence(self, evidence_id: str) -> dict:
+    """Run every registered method against evidence and record the match.
 
-
-@celery_app.task(bind=True, name="nyaraka.decode_evidence", max_retries=0)
-def decode_evidence(self, evidence_id):
-    app = _make_app()
+    Always updates Evidence.confidence (including "none") and writes an
+    audit row - decode attempts are auditable even on failure.
+    """
+    app = get_flask_app()
     with app.app_context():
-        return _decode_impl(evidence_id)
+        evidence = db.session.get(Evidence, evidence_id)
+        if evidence is None:
+            return {"confidence": "none", "error": "evidence not found"}
 
+        evidence_path = storage.path_of(evidence.storage_uri)
+        if not evidence_path.is_file():
+            return _record(evidence_id, None, None, "none", {
+                "error": "evidence file missing",
+            })
 
-_CANDIDATE_METHODS = ("pymupdf_text", "aegis_freq", "homoglyph")
+        parsed = None
+        matched_method: str | None = None
+        tried: list[str] = []
 
-
-def _iter_methods():
-    from nyaraka_engine.registry import get_method
-    out = []
-    for name in _CANDIDATE_METHODS:
-        try:
-            out.append(get_method(name))
-        except Exception:
-            continue
-    return out
-
-
-def _lookup_distribution(parsed):
-    from nyaraka.extensions import db
-    from nyaraka.models import Distribution
-
-    try:
-        return db.session.query(Distribution).filter_by(
-            document_id=parsed.document_id,
-            recipient_id=parsed.recipient_id,
-        ).first()
-    except Exception:
-        db.session.rollback()
-    try:
-        return db.session.query(Distribution).filter_by(
-            document_id=str(parsed.document_id),
-            recipient_id=str(parsed.recipient_id),
-        ).first()
-    except Exception:
-        db.session.rollback()
-        return None
-
-
-def _decode_impl(evidence_id):
-    import shutil
-    import tempfile
-    from pathlib import Path
-
-    from nyaraka.extensions import db
-    from nyaraka.models import Document, Evidence
-    from nyaraka.services import fingerprint, ledger, storage
-
-    ev = db.session.get(Evidence, evidence_id)
-    if ev is None:
-        return {"ok": False, "error": "evidence_not_found", "id": str(evidence_id)}
-
-    try:
-        data = storage.get_bytes(ev.storage_uri)
-    except Exception as exc:
-        ev.report = {"error": "storage_read: " + str(exc)[:300]}
-        db.session.commit()
-        return {"ok": False, "id": str(evidence_id), "error": str(exc)}
-
-    tmpdir = tempfile.mkdtemp(prefix="nyaraka_decode_")
-    tmp_path = str(Path(tmpdir) / "evidence.pdf")
-    with open(tmp_path, "wb") as f:
-        f.write(data)
-
-    tried = []
-    match = None
-    matched_parsed = None
-    try:
-        for method in _iter_methods():
-            name = getattr(method, "name", type(method).__name__)
-            tried.append(name)
+        for method in all_methods():
+            tried.append(method.name)
             try:
-                raw = method.extract(tmp_path)
-            except Exception as exc:
-                tried.append(name + ":err:" + str(exc)[:120])
+                raw = method.extract(str(evidence_path))
+            except NotImplementedError:
+                continue
+            except Exception:
                 continue
             if raw is None:
                 continue
-            try:
-                parsed = fingerprint.parse(raw)
-            except Exception:
+            p = fingerprint.parse(raw)
+            if p is None:
                 continue
-            if parsed is None:
-                continue
-            dist = _lookup_distribution(parsed)
-            if dist is not None:
-                match = dist
-                matched_parsed = parsed
-                break
-    finally:
-        shutil.rmtree(tmpdir, ignore_errors=True)
+            parsed = p
+            matched_method = method.name
+            break
 
-    if match is not None:
-        conf = "none"
-        orig_hash = None
-        if match.document_id is not None:
-            _doc = db.session.get(Document, match.document_id)
-            if _doc is not None:
-                orig_hash = _doc.original_hash
-        if orig_hash:
-            try:
-                expected = bytes.fromhex(orig_hash)[:8]
-                conf = "high" if matched_parsed.doc_hash_prefix == expected else "low"
-            except Exception:
-                conf = "low"
-        ev.matched_distribution_id = match.id
-        ev.confidence = conf
-        ev.report = {
-            "matched": True,
-            "marking_method": match.marking_method,
-            "recipient_id": str(match.recipient_id),
-            "document_id": str(match.document_id),
-            "methods_tried": tried,
-        }
-        db.session.commit()
-        try:
-            ledger.write_audit(
-                "DECODE",
-                target_type="evidence",
-                target_id=ev.id,
-                metadata={
-                    "matched_distribution_id": str(match.id),
-                    "confidence": conf,
-                    "recipient_id": str(match.recipient_id),
-                    "document_id": str(match.document_id),
+        if parsed is None:
+            return _record(
+                evidence_id, None, None, "none",
+                {"searched_methods": tried, "reason": "no matching payload"},
+            )
+
+        dist = db.session.execute(
+            db.select(Distribution).where(
+                Distribution.recipient_id == parsed.recipient_id,
+                Distribution.document_id == parsed.document_id,
+            )
+        ).scalar_one_or_none()
+
+        if dist is None:
+            return _record(
+                evidence_id, None, None, "none",
+                {
+                    "searched_methods": tried,
+                    "reason": "payload valid but no distribution matches",
+                    "method": matched_method,
                 },
             )
-            db.session.commit()
-        except Exception:
-            db.session.rollback()
-        return {"ok": True, "id": str(evidence_id), "matched": True, "confidence": conf}
 
-    ev.matched_distribution_id = None
-    ev.confidence = "none"
-    ev.report = {"matched": False, "methods_tried": tried}
-    db.session.commit()
-    try:
-        ledger.write_audit(
-            "DECODE",
-            target_type="evidence",
-            target_id=ev.id,
-            metadata={"matched": False, "confidence": "none", "methods_tried": tried},
+        doc = db.session.get(Document, dist.document_id)
+        expected_prefix = (
+            bytes.fromhex(doc.original_hash)[:8] if doc else None
         )
-        db.session.commit()
-    except Exception:
-        db.session.rollback()
-    return {"ok": True, "id": str(evidence_id), "matched": False, "confidence": "none"}
+        prefix_ok = (
+            expected_prefix is not None
+            and parsed.doc_hash_prefix == expected_prefix
+        )
+        confidence = "high" if prefix_ok else "low"
 
+        recipient = db.session.get(Recipient, dist.recipient_id)
+        report = {
+            "method": matched_method,
+            "recipient_id": str(dist.recipient_id),
+            "recipient_email": recipient.email if recipient else None,
+            "document_id": str(dist.document_id),
+            "signed_ts": parsed.signed_ts,
+            "doc_hash_prefix_matches": prefix_ok,
+        }
+        return _record(evidence_id, dist.id, recipient, confidence, report)
+
+
+def _record(
+    evidence_id: str,
+    matched_distribution_id,
+    recipient: Recipient | None,
+    confidence: str,
+    report: dict,
+) -> dict:
+    evidence = db.session.get(Evidence, evidence_id)
+    if evidence is None:
+        return {"confidence": confidence, "error": "evidence gone"}
+
+    evidence.matched_distribution_id = matched_distribution_id
+    evidence.confidence = confidence
+    evidence.report = report
+
+    ledger.write_audit(
+        "DECODE",
+        actor_id=None,
+        target_type="evidence",
+        target_id=evidence.id,
+        metadata={
+            "confidence": confidence,
+            "matched_distribution_id": (
+                str(matched_distribution_id) if matched_distribution_id else None
+            ),
+        },
+    )
+    db.session.commit()
+    return {
+        "evidence_id": str(evidence.id),
+        "confidence": confidence,
+        "matched_distribution_id": (
+            str(matched_distribution_id) if matched_distribution_id else None
+        ),
+        "matched_recipient_email": recipient.email if recipient else None,
+    }

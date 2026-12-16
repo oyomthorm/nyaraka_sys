@@ -1,29 +1,30 @@
-# Multi-purpose image: serves API, Celery worker, and Flower.
-# Each service overrides the CMD in docker-compose.yml.
-FROM python:3.13-slim
+# syntax=docker/dockerfile:1.7
+FROM python:3.12-slim AS base
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
-    PIP_NO_CACHE_DIR=1 \
-    PYTHONPATH=/app
+    PIP_NO_CACHE_DIR=1
+
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends \
+        build-essential \
+        libpq-dev \
+        curl \
+ && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app
 
-RUN apt-get update \
- && apt-get install -y --no-install-recommends ca-certificates libgomp1 curl \
- && rm -rf /var/lib/apt/lists/*
+COPY requirements.txt .
+RUN pip install --upgrade pip && pip install -r requirements.txt
 
-COPY requirements.txt ./
-RUN pip install -r requirements.txt
+COPY . .
+RUN pip install -e . --no-deps
 
-COPY nyaraka/ ./nyaraka/
-COPY nyaraka_engine/ ./nyaraka_engine/
-COPY nyaraka_worker/ ./nyaraka_worker/
-COPY migrations/ ./migrations/
-COPY alembic.ini pyproject.toml ./
-
-RUN mkdir -p /app/storage/masters /app/storage/distributed /app/storage/evidence
+RUN useradd -m -u 1001 nyaraka && chown -R nyaraka:nyaraka /app
+USER nyaraka
 
 EXPOSE 5000
-CMD ["flask", "run", "--host=0.0.0.0", "--port=5000"]
+HEALTHCHECK --interval=30s --timeout=5s --start-period=15s --retries=3 \
+    CMD curl -fsS http://127.0.0.1:5000/healthz || exit 1
 
+CMD ["gunicorn", "-c", "deploy/gunicorn.conf.py", "nyaraka:create_app()"]

@@ -142,3 +142,54 @@ def verify_chain() -> str | None:
 
     return None
 
+
+
+def verify_chain_since(since_iso: str | None = None) -> tuple[str | None, int]:
+    """Walk the chain; only RAISE on tamper at rows created >= since_iso.
+
+    Returns (bad_row_id_or_None, rows_in_window).
+
+    Chain-link integrity is verified for EVERY row (cannot be skipped -
+    each row_hash commits to prev_hash). --since filters the REPORTING:
+    old-tamper that was already known does not re-alert overnight.
+    """
+    from datetime import datetime, timezone
+
+    rows = db.session.execute(
+        db.select(AuditLog).order_by(AuditLog.id.asc())
+    ).scalars().all()
+
+    since = None
+    if since_iso:
+        since = datetime.fromisoformat(since_iso)
+        if since.tzinfo is None:
+            since = since.replace(tzinfo=timezone.utc)
+
+    expected_prev: str | None = None
+    in_window = 0
+    bad_first_in_window: str | None = None
+    for row in rows:
+        payload = _row_payload(
+            actor_id=row.actor_id,
+            action=row.action,
+            target_type=row.target_type,
+            target_id=row.target_id,
+            metadata=row.metadata_,
+            prev_hash=expected_prev,
+        )
+        expected_hash = hashing.sha256_json(payload)
+        ok = (expected_hash == row.row_hash) and (expected_prev == row.prev_hash)
+
+        row_dt = row.created_at
+        if row_dt is not None and row_dt.tzinfo is None:
+            row_dt = row_dt.replace(tzinfo=timezone.utc)
+        in_range = (since is None) or (row_dt is not None and row_dt >= since)
+        if in_range:
+            in_window += 1
+
+        if not ok and in_range and bad_first_in_window is None:
+            bad_first_in_window = str(row.id)
+
+        expected_prev = row.row_hash
+
+    return bad_first_in_window, in_window
