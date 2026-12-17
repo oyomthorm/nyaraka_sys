@@ -89,8 +89,8 @@ See docs/operations/backup-restore.md.
 ## 9. What is NOT in this stack yet
 
 - Kubernetes manifests (v0.3)
-- Celery Beat (Batch 7)
-- aegis_freq real implementation (Batch 7)
+- Celery Beat (scheduled jobs: nightly audit verify, evidence retention)
+- `aegis_freq` real implementation (v0.2 — currently a stub that raises NotImplementedError)
 
 ## 10. First-run checklist (lessons from prod validation)
 

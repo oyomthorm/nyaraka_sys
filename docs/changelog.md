@@ -78,15 +78,16 @@ Test: `tests/smoke_prod_e2e.py` — full flow via HTTPS gateway.
 
 - T2 (recipient detects marking) closed by dct_page_image for covert path
 
-## [0.1.0] - TBD
+## [0.1.0] - 2026-11-29
 
-### Planned
+### Added
 
 - Flask control plane with auth, upload, distribute, forensics routes
 - Celery workers: nyaraka-mark, nyaraka-decode
-- Engine: aegis_freq, pymupdf_text, homoglyph
+- Engine: pymupdf_text, homoglyph (aegis_freq stub)
 - Append-only audit log with hash chain
 - Docker Compose dev + prod stacks
+- Rate limiter, RBAC, JWT auth
 
 ## [0.2.0] - TBD
 
