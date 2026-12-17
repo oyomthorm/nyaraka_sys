@@ -127,7 +127,6 @@ Test: `tests/smoke_prod_e2e.py` — full flow via HTTPS gateway.
 - Real `aegis_freq` frequency-domain implementation (spread-spectrum, Hadamard)
 - Coded fingerprints (Tardos / ECC) for collusion resistance
 - OCR preprocessing for scanned leaks (analog hole mitigation)
-- Prometheus metrics endpoint
 - S3/MinIO storage backend GA
 
 ## [0.3.0] - TBD
