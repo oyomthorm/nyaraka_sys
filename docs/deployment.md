@@ -89,8 +89,10 @@ See docs/operations/backup-restore.md.
 ## 9. What is NOT in this stack yet
 
 - Kubernetes manifests (v0.3)
-- Celery Beat (scheduled jobs: nightly audit verify, evidence retention)
 - `aegis_freq` real implementation (v0.2 — currently a stub that raises NotImplementedError)
+
+Celery Beat (batch 8b) runs in the stack — `nyaraka-beat` container, schedule
+in `celery_app.conf.beat_schedule`.
 
 ## 10. First-run checklist (lessons from prod validation)
 

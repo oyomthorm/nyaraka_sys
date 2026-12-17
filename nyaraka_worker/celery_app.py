@@ -16,6 +16,7 @@ import os
 from pathlib import Path
 
 from celery import Celery
+from celery.schedules import crontab
 
 _BASE = Path(__file__).resolve().parent.parent
 _CELERY_DIR = _BASE / ".celery"
@@ -55,5 +56,18 @@ celery_app.conf.update(
     imports=(
         "nyaraka_worker.tasks.mark",
         "nyaraka_worker.tasks.decode",
+        "nyaraka_worker.tasks.periodic",
     ),
 )
+
+celery_app.conf.beat_schedule = {
+    "verify-audit-chain-nightly": {
+        "task": "nyaraka.verify_audit_chain",
+        "schedule": crontab(hour=2, minute=0),
+    },
+    "purge-old-evidence-nightly": {
+        "task": "nyaraka.purge_old_evidence",
+        "schedule": crontab(hour=3, minute=0),
+        "kwargs": {"days": 730},
+    },
+}

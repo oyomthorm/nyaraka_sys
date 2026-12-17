@@ -4,6 +4,23 @@ All notable changes. Format: Keep a Changelog, versioning: SemVer.
 
 ## [Unreleased]
 
+### Batch 8b — Celery Beat (scheduled jobs)
+
+- New service `nyaraka-beat` (celery beat scheduler).
+- New module `nyaraka_worker/tasks/periodic.py` with two idempotent tasks:
+  - `nyaraka.verify_audit_chain` — 02:00 UTC nightly. Walks the audit
+    hash chain, logs + returns `{ok, broken_row_id}`. No audit row written
+    on failure (writing mutates the broken chain).
+  - `nyaraka.purge_old_evidence` — 03:00 UTC nightly. Deletes `Evidence`
+    rows and `distributed/` files older than 2 years (days=730). Writes
+    one `EVIDENCE_PURGED` audit row with counts. Retention per
+    `database-schema.md` §8. `documents`, `distributions`, `audit_log`
+    untouched (indefinite).
+- `celery_app.conf.beat_schedule` defines both entries.
+- Both workers (`mark` + `decode`) consume from the default `celery` queue
+  — either one can pick up periodic tasks.
+- `docker-compose.prod.yml`: `nyaraka-beat` joins the stack (8 services total).
+
 ### Batch 8a — prod stack validation (container e2e)
 
 First full end-to-end validation of the containerized prod stack:

@@ -43,4 +43,10 @@ def create_app(config_object: str | None = None) -> Flask:
             return {"status": "error", "detail": "db_unreachable"}, 503
         return {"status": "ok"}
 
+    from flask import send_from_directory
+
+    @app.route("/")
+    def _root():
+        return send_from_directory(app.static_folder, "index.html")
+
     return app

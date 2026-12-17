@@ -97,7 +97,13 @@ explicit CLI command:
     docker compose exec api flask nyaraka verify-audit-chain
 
 Expected: `Audit chain OK.` If it returns a row id instead, the chain is
-broken at that row. Investigate tampering or a bug in `write_audit()`. See
+broken at that row. Investigate tampering or a bug in `write_audit()`.
+
+**Automated:** Celery Beat runs `nyaraka.verify_audit_chain` nightly at
+02:00 UTC. Result visible in Flower (task result) — `{"ok": true}` = intact,
+`{"ok": false, "broken_row_id": "<id>"}` = broken at that row. Failure also
+logs `[periodic] AUDIT CHAIN BROKEN at row <id>` to the `nyaraka-mark` or
+`nyaraka-decode` worker stdout. See
 `security.md` for the chain design.
 
 ## Disk usage
