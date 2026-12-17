@@ -91,3 +91,57 @@ See docs/operations/backup-restore.md.
 - Kubernetes manifests (v0.3)
 - Celery Beat (Batch 7)
 - aegis_freq real implementation (Batch 7)
+
+## 10. First-run checklist (lessons from prod validation)
+
+Every prod deployment should verify these — each was a real bug found when
+the container stack was first run end-to-end.
+
+### Pre-flight
+
+- [ ] `.env.prod` contains 64-hex values for `POSTGRES_PASSWORD`, `NYARAKA_SECRET_KEY`, `NYARAKA_JWT_SECRET`. `NYARAKA_MASTER_KEY` is in **`.env.prod.mark` only**, not `.env.prod`.
+- [ ] `.env.prod` includes `NYARAKA_CELERY_BROKER=redis://nyaraka-redis:6379/0` and `FLASK_APP=nyaraka`.
+- [ ] `.dockerignore` excludes `.env`, `.env.*`, `*.env`, `.env.prod`, `.env.prod.mark`.
+- [ ] `deploy/certs/` has `fullchain.pem`, `privkey.pem`, `flower.htpasswd`.
+- [ ] `requirements.txt` includes `gunicorn`, `flower`, `redis==6.1.0` (5.x crashes workers — kombu needs >= 6.1.0).
+- [ ] No stale containers: `docker compose down --remove-orphans`.
+
+### Compose commands — every one needs --env-file
+
+    docker compose --env-file .env.prod -f docker-compose.prod.yml <cmd>
+
+Without `--env-file .env.prod`, compose doesn't interpolate `${POSTGRES_PASSWORD}` — `env_file:` inside services is container-runtime env, not compose substitution.
+
+### After up -d
+
+- [ ] `docker compose ps` — 7 services, db + redis Healthy
+- [ ] MASTER_KEY isolation via `docker inspect` (NOT via `exec sh -c 'test -n "$VAR"'` — false positives from host env):
+      docker inspect nyaraka_sys-nyaraka-web-1 --format '{{json .Config.Env}}' | ConvertFrom-Json | Select-String MASTER
+      # expected: no match
+      docker inspect nyaraka_sys-nyaraka-mark-1 --format '{{json .Config.Env}}' | ConvertFrom-Json | Select-String MASTER
+      # expected: NYARAKA_MASTER_KEY=<64 hex>
+- [ ] `alembic upgrade head` in nyaraka-web
+- [ ] `flask --app nyaraka nyaraka create-admin --email ... --password ...`
+- [ ] `curl -sk https://localhost/healthz` -> {"status":"ok"}
+- [ ] `curl -sk https://localhost/readyz` -> {"status":"ok"}
+- [ ] Storage volume shared + writable:
+      docker compose exec -T nyaraka-web sh -c 'ls -la /app/storage/'
+      # expected: masters/ distributed/ evidence/ owned by nyaraka:nyaraka
+- [ ] Redis broker active in workers:
+      docker compose exec -T nyaraka-mark python -c "from nyaraka_worker.celery_app import celery_app; print(celery_app.conf.broker_url)"
+      # expected: redis://nyaraka-redis:6379/0
+- [ ] `python tests/smoke_prod_e2e.py` -> PROD E2E PASS
+
+### Common failure modes
+
+| Symptom | Cause | Fix |
+|---|---|---|
+| POST /documents 500 | /app/storage root-owned in volume | Dockerfile must mkdir /app/storage/... + chown nyaraka before USER; then docker volume rm and re-up |
+| POST /distribute 500 (MASTER_KEY not set) | web trying to build fingerprint | confirm distribution.py uses pending: placeholder, not fingerprint.build |
+| POST /distribute 202, task stuck pending | filesystem broker or wrong broker URL | check celery_app.py reads NYARAKA_CELERY_BROKER; docker inspect shows it in mark env |
+| worker restarting VersionMismatch | redis-py < 6.1.0 | pin redis==6.1.0 in requirements.txt + pyproject.toml |
+| 502 after up --force-recreate subset | nginx DNS cache to stale web IP | full down + up -d (recreates gateway with fresh DNS) |
+| flask nyaraka create-admin: "Could not locate Flask app" | FLASK_APP not set | add FLASK_APP=nyaraka to .env.prod; or use flask --app nyaraka prefix |
+| host port 5000 in use | another service on same port | change to 5050 in gunicorn/nginx/compose/Dockerfile/dev-env.ps1 |
+...(pre-flight + compose note)...
+...(...)
