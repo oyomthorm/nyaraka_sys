@@ -4,6 +4,20 @@ All notable changes. Format: Keep a Changelog, versioning: SemVer.
 
 ## [Unreleased]
 
+### Batch 8c — Prometheus /metrics endpoint
+
+- New blueprint `nyaraka/blueprints/metrics.py` — `GET /metrics` (admin JWT).
+  Prometheus text exposition format, content-type `text/plain; version=0.0.4`.
+- Exposed metrics (DB-derived gauges, queried fresh per scrape):
+  - `nyaraka_documents_total` — total documents
+  - `nyaraka_recipients_total` — total recipients
+  - `nyaraka_distributions_total{status=pending|done|failed}`
+  - `nyaraka_evidence_total{confidence=high|medium|low|none}`
+  - `nyaraka_audit_chain_ok` — 1 if audit chain intact, 0 if broken
+- No per-worker request counters yet — DB-derived gauges give consistent values
+  across multi-worker gunicorn without needing `PROMETHEUS_MULTIPROC_DIR`.
+- Dependency added: `prometheus_client==0.21.1`.
+
 ### Batch 8b — Celery Beat (scheduled jobs)
 
 - New service `nyaraka-beat` (celery beat scheduler).

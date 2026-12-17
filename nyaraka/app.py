@@ -19,12 +19,14 @@ def create_app(config_object: str | None = None) -> Flask:
 
     from nyaraka.blueprints.auth import bp as auth_bp
     from nyaraka.blueprints.distribution import bp as distribution_bp
+    from nyaraka.blueprints.metrics import bp as metrics_bp
     from nyaraka.blueprints.documents import bp as documents_bp
     from nyaraka.blueprints.forensics import bp as forensics_bp
     from nyaraka.blueprints.recipients import bp as recipients_bp
     app.register_blueprint(auth_bp)
     app.register_blueprint(documents_bp)
     app.register_blueprint(recipients_bp)
+    app.register_blueprint(metrics_bp)
     app.register_blueprint(distribution_bp)
     app.register_blueprint(forensics_bp)
 

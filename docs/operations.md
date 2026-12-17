@@ -89,6 +89,37 @@ Automated backup is not wired up in v0.1. Manual:
 Both are needed. The DB references file paths that live under `./storage/`.
 A DB-only backup produces dangling references after restore.
 
+## Prometheus metrics
+
+Admin-only endpoint:
+
+    curl -sk -H "Authorization: Bearer <admin-jwt>" https://localhost/metrics
+
+Returns Prometheus text exposition. Scrape config example:
+
+    scrape_configs:
+      - job_name: nyaraka
+        scheme: https
+        tls_config: { insecure_skip_verify: true }  # self-signed
+        static_configs:
+          - targets: ["localhost:443"]
+        metrics_path: /metrics
+        authorization:
+          type: Bearer
+          credentials: <long-lived admin JWT>
+
+Manual check (dev):
+
+    curl -sk https://localhost/metrics \
+        -H "Authorization: Bearer $(curl -sk -X POST https://localhost/auth/login \
+            -H 'Content-Type: application/json' \
+            -d '{"email":"admin@nyaraka.local","password":"ChangeMe123!"}' \
+            | jq -r .access_token)" | head -20
+
+**Not yet implemented:** request-level counters and latency histograms. Those
+require `prometheus_client.multiprocess` mode with `PROMETHEUS_MULTIPROC_DIR`
+set in the container — scheduled for v0.2.
+
 ## Audit chain verification
 
 The chain is verified by any call that touches `verify_chain()` and by an

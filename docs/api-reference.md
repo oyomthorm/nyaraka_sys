@@ -51,7 +51,7 @@ Auth: `Authorization: Bearer <JWT>` on all routes except `/auth/*` and `/healthz
 |--------|------|------|---------|
 | GET | /healthz | none | liveness |
 | GET | /readyz | none | readiness (DB + Redis reachable) |
-| GET | /metrics | admin | Prometheus (planned) |
+| GET | /metrics | admin | Prometheus exposition (text/plain v0.0.4) |
 
 ## Error format
 
