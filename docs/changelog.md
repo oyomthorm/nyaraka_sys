@@ -4,6 +4,25 @@ All notable changes. Format: Keep a Changelog, versioning: SemVer.
 
 ## [Unreleased]
 
+### Batch 8d — `pymupdf_text_ocr` method (visible text, print-scan resilient)
+
+- New engine method `pymupdf_text_ocr` — closes the analog hole for text-based marks.
+- Embeds 152-char hex payload as **visible** text at page 1 bottom-left
+  (8pt Courier, dark gray, ~2 lines).
+- `extract()`: direct text extraction (fast path) then **OCR fallback**
+  via `pytesseract` for print+scan documents.
+- Requires `pytesseract==0.3.13` + system `tesseract-ocr` binary
+  (added to Dockerfile).
+- `detectable_by_recipient = True` — T2 accepted as tradeoff for scan resilience.
+- Registry now has **5 methods**: dct_page_image, pymupdf_text, pymupdf_text_ocr,
+  aegis_freq (stub), homoglyph.
+- `tests/smoke_pymupdf_text_ocr.py` — direct extract + simulated scan (OCR).
+
+Tradeoff:
+- vs `pymupdf_text`: visible mark (T2 fails) but print+scan survives via OCR
+- vs `dct_page_image`: text-searchable (page 1 not image) but not covert
+- Fills the "text-searchable + print-scan-surviving" niche
+
 ### Batch 8c — Prometheus /metrics endpoint
 
 - New blueprint `nyaraka/blueprints/metrics.py` — `GET /metrics` (admin JWT).
@@ -126,7 +145,6 @@ Test: `tests/smoke_prod_e2e.py` — full flow via HTTPS gateway.
 
 - Real `aegis_freq` frequency-domain implementation (spread-spectrum, Hadamard)
 - Coded fingerprints (Tardos / ECC) for collusion resistance
-- OCR preprocessing for scanned leaks (analog hole mitigation)
 - S3/MinIO storage backend GA
 
 ## [0.3.0] - TBD

@@ -28,6 +28,7 @@ dependencies = [
     "flower==2.0.1",
     "redis==6.1.0",
     "prometheus_client==0.21.1",
+    "pytesseract==0.3.13",
 ]
 
 [tool.setuptools.packages.find]

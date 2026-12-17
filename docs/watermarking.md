@@ -33,6 +33,7 @@ nyaraka.services.fingerprint (see 4).
     _METHODS = {
         "dct_page_image": DctPageImageMethod(),  # v0.1 - covert, T2 closed
         "pymupdf_text":   PyMuPDFTextMethod(),   # v0.1 - detectable fallback
+        "pymupdf_text_ocr": PyMuPDFTextOcrMethod(),  # v0.1.5 - visible hex, scan-tolerant
         "aegis_freq":     AegisFreqMethod(),     # v0.2 stub, raises NotImplementedError
         "homoglyph":      HomoglyphMethod(),     # v0.1 - text-only
     }
@@ -47,6 +48,7 @@ nyaraka.services.fingerprint (see 4).
 | dct_page_image | YES | PDF re-save, high-quality JPEG, mild crop | heavy re-render, print-scan, OCR |
 | aegis_freq | YES | PDF re-save, mild compression, crop | heavy re-render, print-scan |
 | pymupdf_text | no | text extraction, copy | flattening, OCR |
+| pymupdf_text_ocr | no | text extraction, copy, print+scan (OCR), OCR | heavy crop, re-typeset, mark removal |
 | homoglyph | no | plain-text copy, HTML render | PDF (glyph encoded) |
 
 Default for PDFs: pymupdf_text. Covert option: dct_page_image (use require_covert=true).
@@ -242,6 +244,7 @@ different document classes. Choose per-document via the `method` field on
 | Page 1 file size | unchanged | ~5-10x |
 | Survives PDF re-save? | yes | yes |
 | Detectable by recipient? | **yes** | **no** |
+| Survives print+scan? | no | no (both methods) — use `pymupdf_text_ocr` |
 | Covert (require_covert ok)? | no | **yes** |
 
 ### Decision guide
