@@ -33,6 +33,8 @@ services:
 
   nyaraka-web:
     build: .
+    volumes:
+      - nyaraka_storage:/app/storage
     restart: unless-stopped
     env_file: .env.prod
     environment:
@@ -46,11 +48,13 @@ services:
       nyaraka-redis:
         condition: service_healthy
     expose:
-      - "5000"
+      - "5050"
     # NYARAKA_MASTER_KEY intentionally NOT set here - see security.md
 
   nyaraka-mark:
     build: .
+    volumes:
+      - nyaraka_storage:/app/storage
     restart: unless-stopped
     env_file:
       - .env.prod
@@ -68,6 +72,8 @@ services:
 
   nyaraka-decode:
     build: .
+    volumes:
+      - nyaraka_storage:/app/storage
     restart: unless-stopped
     env_file:
       - .env.prod
@@ -111,3 +117,4 @@ services:
 volumes:
   nyaraka_db_data:
   nyaraka_redis_data:
+  nyaraka_storage:

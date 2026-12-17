@@ -16,3 +16,4 @@ scipy==1.14.1
 Pillow==11.0.0
 gunicorn==23.0.0
 flower==2.0.1
+redis==6.1.0

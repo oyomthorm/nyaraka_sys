@@ -46,10 +46,21 @@ def mark_distribution(self, distribution_id: str) -> dict:
         except KeyError:
             return _fail(distribution_id, f"unknown method: {dist.marking_method}")
 
-        try:
-            payload_bytes = bytes.fromhex(dist.fingerprint_payload)
-        except ValueError:
-            return _fail(distribution_id, "stored payload is not hex")
+        # Worker-side fingerprint.build. Web creates rows with a placeholder
+        # (see distribution.py and security.md section 3: web must never
+        # hold NYARAKA_MASTER_KEY).
+        if dist.fingerprint_payload.startswith("pending:"):
+            payload_bytes = fingerprint.build(
+                recipient_id=dist.recipient_id,
+                document_id=dist.document_id,
+                doc_hash=doc.original_hash,
+            )
+            dist.fingerprint_payload = payload_bytes.hex()
+        else:
+            try:
+                payload_bytes = bytes.fromhex(dist.fingerprint_payload)
+            except ValueError:
+                return _fail(distribution_id, "stored payload is not hex")
 
         tmp_out: str | None = None
         try:

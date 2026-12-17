@@ -20,11 +20,13 @@ RUN pip install --upgrade pip && pip install -r requirements.txt
 COPY . .
 RUN pip install -e . --no-deps
 
-RUN useradd -m -u 1001 nyaraka && chown -R nyaraka:nyaraka /app
+RUN mkdir -p /app/storage/masters /app/storage/distributed /app/storage/evidence \
+    && useradd -m -u 1001 nyaraka \
+    && chown -R nyaraka:nyaraka /app /app/storage
 USER nyaraka
 
-EXPOSE 5000
+EXPOSE 5050
 HEALTHCHECK --interval=30s --timeout=5s --start-period=15s --retries=3 \
-    CMD curl -fsS http://127.0.0.1:5000/healthz || exit 1
+    CMD curl -fsS http://127.0.0.1:5050/healthz || exit 1
 
 CMD ["gunicorn", "-c", "deploy/gunicorn.conf.py", "nyaraka:create_app()"]

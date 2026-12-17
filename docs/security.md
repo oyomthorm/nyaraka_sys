@@ -55,7 +55,7 @@ encrypt or decrypt fingerprints. This means:
 Deployment enforces the separation: NYARAKA_MASTER_KEY is injected via
 Docker secret only into the nyaraka-mark container.
 
-**Note:** The boundary is enforced by deployment, not code isolation. `nyaraka.services.fingerprint` reads `NYARAKA_MASTER_KEY` from the environment if present. Web-tier code paths must not call into it; the absence of the env var in the web container is the structural safeguard.
+**Note:** The boundary is enforced by deployment, not code isolation. `nyaraka.services.fingerprint` reads `NYARAKA_MASTER_KEY` from the environment if present. Web-tier code paths must not call into it; 
 
 ## 4. Audit integrity
 

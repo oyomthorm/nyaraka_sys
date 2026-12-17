@@ -103,15 +103,14 @@ def distribute(doc_id: UUID):
     actor = current_actor_id()
     created: list[Distribution] = []
     for r in recipients:
-        payload_bytes = fingerprint.build(
-            recipient_id=r.id,
-            document_id=doc.id,
-            doc_hash=doc.original_hash,
-        )
+        # Placeholder - worker replaces with real AEAD-built payload.
+        # See docs/design/distribution-flow.md step 1 and security.md section 3:
+        # web must never hold NYARAKA_MASTER_KEY.
+        placeholder = f"pending:{r.id}:{doc.id}"
         dist = Distribution(
             document_id=doc.id,
             recipient_id=r.id,
-            fingerprint_payload=payload_bytes.hex(),
+            fingerprint_payload=placeholder,
             marking_method=method_name,
             status="pending",
         )

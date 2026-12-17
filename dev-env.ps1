@@ -17,6 +17,7 @@ if (Test-Path .env) {
 }
 
 $env:FLASK_APP = "nyaraka"
+$env:FLASK_RUN_PORT = "5050"
 
 function Set-NyrDoc {
     param(

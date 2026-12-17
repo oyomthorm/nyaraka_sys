@@ -2,7 +2,7 @@
 
 **Status:** draft
 
-Base URL (dev): `http://localhost:5000`
+Base URL (dev): `http://localhost:5050`
 
 Auth: `Authorization: Bearer <JWT>` on all routes except `/auth/*` and `/healthz`.
 
