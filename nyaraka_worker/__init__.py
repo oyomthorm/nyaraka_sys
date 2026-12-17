@@ -1,2 +1,1 @@
-"""Nyaraka data-plane workers (Celery)."""
-
+"""Nyaraka Celery workers: marking and decoding tasks."""

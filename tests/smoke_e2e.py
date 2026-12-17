@@ -1,225 +1,192 @@
-"""End-to-end forensic demonstration.
-
-Upload -> distribute -> mark -> download -> leak -> decode -> attribution.
-Runs mark/decode tasks synchronously via .apply() so no broker is needed.
-"""
-import io
+"""End-to-end smoke test: the full Nyaraka forensic loop."""
 import os
-import sys
 import tempfile
+from io import BytesIO
 from pathlib import Path
-from uuid import uuid4
 
 import pymupdf
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-
 from nyaraka.app import create_app
 from nyaraka.extensions import db
-from nyaraka.models import AuditLog, Distribution, Recipient, User
-from nyaraka.services import ledger
+from nyaraka.models.audit import AuditLog
+from nyaraka.models.distribution import Distribution
+from nyaraka.models.document import Document
+from nyaraka.models.evidence import Evidence
+from nyaraka.models.recipient import Recipient
+from nyaraka.models.user import User
+from nyaraka.services import ledger, passwords
 
 
-def _purge_broker():
-    import shutil
-    for sub in (".celery/broker", ".celery/results"):
-        root = Path(sub)
-        if not root.exists():
-            continue
-        for item in root.iterdir():
-            try:
-                if item.is_dir():
-                    shutil.rmtree(item, ignore_errors=True)
-                else:
-                    item.unlink()
-            except OSError:
-                pass
-
-
-def _make_pdf(text):
+def _make_pdf(path: str, text: str) -> None:
     doc = pymupdf.open()
-    page = doc.new_page()
-    page.insert_text((72, 72), text)
-    buf = io.BytesIO()
-    doc.save(buf, garbage=4, deflate=True)
+    page = doc.new_page(width=595, height=842)
+    page.insert_text(point=(72, 100), text=text, fontsize=14)
+    doc.save(path)
     doc.close()
-    return buf.getvalue()
 
 
-def _ensure_admin(app, email="admin@nyaraka.test", password="adminpass123"):
-    from nyaraka.services.passwords import hash_password
+def _extract_text_from_bytes(pdf_bytes: bytes) -> str:
+    doc = pymupdf.open(stream=pdf_bytes, filetype="pdf")
+    try:
+        return doc[0].get_text("text")
+    finally:
+        doc.close()
+
+
+def _reset(app) -> None:
     with app.app_context():
-        u = User.query.filter_by(email=email).first()
-        if u is None:
-            u = User(email=email, password_hash=hash_password(password), role="admin")
-            db.session.add(u)
-            db.session.commit()
-        return u.id
+        db.session.execute(db.delete(AuditLog))
+        db.session.execute(db.delete(Evidence))
+        db.session.execute(db.delete(Distribution))
+        db.session.execute(db.delete(Document))
+        db.session.execute(db.delete(Recipient))
+        db.session.execute(db.delete(User))
+        db.session.commit()
 
 
-def _login(client, email, password):
-    r = client.post("/auth/login", json={"email": email, "password": password})
-    assert r.status_code == 200, r.get_data(as_text=True)
+def _seed_admin(app) -> None:
+    with app.app_context():
+        u = User(
+            email="admin@nyaraka.local",
+            password_hash=passwords.hash_password("TestPassword123!"),
+            role="admin",
+        )
+        db.session.add(u)
+        db.session.commit()
+
+
+def _login(client) -> str:
+    r = client.post("/auth/login", json={
+        "email": "admin@nyaraka.local",
+        "password": "TestPassword123!",
+    })
+    assert r.status_code == 200, r.data
     return r.get_json()["access_token"]
 
 
-def _extract_dist_ids(body):
-    if isinstance(body, list):
-        return [x if isinstance(x, (int, str)) else x.get("id") for x in body]
-    for key in ("distribution_ids", "distributions", "ids", "distribution_id"):
-        v = body.get(key)
-        if v is None:
-            continue
-        if isinstance(v, list):
-            return [x if isinstance(x, (int, str)) else x.get("id") for x in v]
-        return [v]
-    return []
+def main() -> None:
+    os.environ["NYARAKA_ASYNC_JOBS"] = "0"
 
-
-def main():
-    _purge_broker()
     app = create_app()
-    app.config["TESTING"] = True
-    _ensure_admin(app)
+    _reset(app)
+    _seed_admin(app)
     client = app.test_client()
-    token = _login(client, "admin@nyaraka.test", "adminpass123")
-    auth = {"Authorization": "Bearer " + token}
+    token = _login(client)
+    auth = {"Authorization": f"Bearer {token}"}
+    print("login: ok")
 
-    # 1. Upload a real PDF
-    pdf_bytes = _make_pdf("Nyaraka confidential memo - distribution test")
+    with tempfile.NamedTemporaryFile(suffix=".pdf", delete=False) as tf:
+        src_pdf = tf.name
+    _make_pdf(src_pdf, "CONFIDENTIAL - Nyaraka e2e test document.")
+    with open(src_pdf, "rb") as f:
+        pdf_bytes = f.read()
     r = client.post(
         "/documents",
-        data={"file": (io.BytesIO(pdf_bytes), "memo.pdf")},
         headers=auth,
+        data={"file": (BytesIO(pdf_bytes), "e2e.pdf")},
         content_type="multipart/form-data",
     )
-    assert r.status_code == 201, r.get_data(as_text=True)
+    assert r.status_code == 201, r.data
     doc_id = r.get_json()["id"]
-    print("[ok] uploaded document " + str(doc_id))
+    print(f"1. upload: ok (doc={doc_id[:8]}...)")
 
-    # 2. Add a recipient
     r = client.post(
         "/recipients",
-        json={"name": "Alice Example", "email": "alice+" + uuid4().hex[:6] + "@example.com"},
         headers=auth,
+        json={"name": "Alice", "email": "alice@example.com"},
     )
-    assert r.status_code == 201, r.get_data(as_text=True)
-    recip = r.get_json()
-    recip_id = recip["id"]
-    recip_email = recip["email"]
-    print("[ok] recipient " + recip_email)
+    assert r.status_code == 201
+    recipient_id = r.get_json()["id"]
+    print(f"2. recipient: ok ({recipient_id[:8]}...)")
 
-    # 3. Distribute
     r = client.post(
-        "/documents/" + str(doc_id) + "/distribute",
-        json={"recipient_ids": [recip_id], "marking_method": "pymupdf_text"},
+        f"/documents/{doc_id}/distribute",
         headers=auth,
+        json={"recipient_ids": [recipient_id]},
     )
-    assert r.status_code == 202, r.get_data(as_text=True)
-    dist_ids = _extract_dist_ids(r.get_json())
-    assert dist_ids, r.get_json()
-    dist_id = dist_ids[0]
-    print("[ok] distribute queued: " + str(dist_ids))
+    assert r.status_code == 202, r.data
+    dist_id = r.get_json()["distribution_ids"][0]
+    print("3. distribute: ok (status=pending)")
 
-    # 4. Run mark task synchronously
     from nyaraka_worker.tasks.mark import mark_distribution
-    res = mark_distribution.apply(args=(dist_id,)).get()
-    assert res.get("ok"), res
-    print("[ok] mark task: " + str(res))
+    res = mark_distribution.apply(args=[dist_id]).get()
+    assert res["status"] == "done", res
+    print(f"4. mark: ok (uri={res['watermarked_uri'][:16]}...)")
 
-    # 5. Verify status and download
-    r = client.get("/documents/" + str(doc_id) + "/distributions", headers=auth)
-    assert r.status_code == 200, r.get_data(as_text=True)
+    r = client.get(f"/documents/{doc_id}/distributions", headers=auth)
+    assert r.status_code == 200
     rows = r.get_json()
-    target = next(x for x in rows if x["id"] == dist_id)
-    assert target["status"] == "done", target
-    print("[ok] distribution status=done")
+    assert len(rows) == 1
+    assert rows[0]["status"] == "done"
+    assert rows[0]["watermarked_hash"] is not None
+    assert rows[0]["distributed_at"] is not None
+    print("5. status=done via API: ok")
 
-    r = client.get("/download/" + str(dist_id), headers=auth)
-    assert r.status_code == 200, r.get_data(as_text=True)
-    watermarked = r.data
-    assert watermarked and watermarked != pdf_bytes
-    print("[ok] download " + str(len(watermarked)) + " bytes (orig " + str(len(pdf_bytes)) + ")")
+    r = client.get(f"/download/{dist_id}", headers=auth)
+    assert r.status_code == 200, r.data
+    leaked_bytes = r.data
+    assert len(leaked_bytes) > 0
+    visible = _extract_text_from_bytes(leaked_bytes)
+    assert "CONFIDENTIAL" in visible, visible[:200]
+    print(f"6. download: ok ({len(leaked_bytes)} bytes, visible content kept)")
 
-    # 6. Leak to disk
-    fh = tempfile.NamedTemporaryFile(delete=False, suffix=".pdf")
-    fh.write(watermarked)
-    fh.close()
-    leaked_path = fh.name
-    print("[ok] leaked copy at " + leaked_path)
-
-    # 7. Submit leak
-    with open(leaked_path, "rb") as rf:
-        leaked_bytes = rf.read()
     r = client.post(
         "/forensics/decode",
-        data={"file": (io.BytesIO(leaked_bytes), "leaked.pdf")},
         headers=auth,
+        data={"file": (BytesIO(leaked_bytes), "leaked.pdf")},
         content_type="multipart/form-data",
     )
-    assert r.status_code == 202, r.get_data(as_text=True)
-    ev_id = r.get_json()["evidence_id"]
-    print("[ok] evidence queued: " + str(ev_id))
+    assert r.status_code == 202, r.data
+    body = r.get_json()
+    evidence_id = body["evidence_id"]
+    assert body["status"] == "pending"
+    print(f"7. evidence submitted: ok (evidence={evidence_id[:8]}...)")
 
-    # 8. Run decode synchronously
     from nyaraka_worker.tasks.decode import decode_evidence
-    res = decode_evidence.apply(args=(ev_id,)).get()
-    assert res.get("ok"), res
-    assert res["matched"] is True, res
-    assert res["confidence"] == "high", res
-    print("[ok] decode: " + str(res))
+    dec = decode_evidence.apply(args=[evidence_id]).get()
+    assert dec["confidence"] == "high", dec
+    assert dec["matched_distribution_id"] == dist_id
+    assert dec["matched_recipient_email"] == "alice@example.com"
+    print(f"8. decode: ok (confidence=high, recipient={dec['matched_recipient_email']})")
 
-    # 9. Evidence endpoint
-    r = client.get("/forensics/evidence/" + str(ev_id), headers=auth)
-    assert r.status_code == 200, r.get_data(as_text=True)
-    ev = r.get_json()
-    assert ev["confidence"] == "high", ev
-    assert ev["matched_distribution_id"] == dist_id, ev
-    print("[ok] evidence matched: " + str(ev["matched_distribution_id"]))
+    r = client.get(f"/forensics/evidence/{evidence_id}", headers=auth)
+    assert r.status_code == 200
+    body = r.get_json()
+    assert body["confidence"] == "high"
+    assert body["status"] == "done"
+    assert body["matched_recipient"]["email"] == "alice@example.com"
+    assert body["report"]["method"] == "pymupdf_text"
+    assert body["report"]["doc_hash_prefix_matches"] is True
+    print("9. evidence report: ok")
 
-    # 10. Correct recipient attribution
-    with app.app_context():
-        match = db.session.get(Distribution, ev["matched_distribution_id"])
-        assert match is not None
-        recip_row = db.session.get(Recipient, match.recipient_id)
-        assert recip_row is not None
-        assert recip_row.email == recip_email, (recip_row.email, recip_email)
-    print("[ok] attributed to " + recip_email)
+    with tempfile.NamedTemporaryFile(suffix=".pdf", delete=False) as tf2:
+        clean_pdf = tf2.name
+    _make_pdf(clean_pdf, "CLEAN - not distributed")
+    with open(clean_pdf, "rb") as f:
+        clean_bytes = f.read()
 
-    # 11. Audit chain
-    with app.app_context():
-        actions = [a.action for a in AuditLog.query.all()]
-        assert "DISTRIBUTED" in actions, actions
-        assert "DECODE" in actions, actions
-        ok = ledger.verify_chain()
-        assert ok is None, f"audit chain broken at row {ok}"
-    print("[ok] audit chain intact; DISTRIBUTED and DECODE present")
-
-    # 12. Negative: decode a PDF never distributed
-    other_pdf = _make_pdf("Nyaraka - not part of any distribution")
     r = client.post(
         "/forensics/decode",
-        data={"file": (io.BytesIO(other_pdf), "clean.pdf")},
         headers=auth,
+        data={"file": (BytesIO(clean_bytes), "clean.pdf")},
         content_type="multipart/form-data",
     )
-    assert r.status_code == 202, r.get_data(as_text=True)
-    ev2_id = r.get_json()["evidence_id"]
-    res2 = decode_evidence.apply(args=(ev2_id,)).get()
-    assert res2.get("ok"), res2
-    assert res2["matched"] is False, res2
-    assert res2["confidence"] == "none", res2
-    print("[ok] negative case: " + str(res2))
+    assert r.status_code == 202
+    clean_evidence_id = r.get_json()["evidence_id"]
 
-    try:
-        os.unlink(leaked_path)
-    except OSError:
-        pass
+    dec2 = decode_evidence.apply(args=[clean_evidence_id]).get()
+    assert dec2["confidence"] == "none", dec2
+    assert dec2["matched_distribution_id"] is None
+    print("10. clean PDF -> confidence=none: ok")
 
-    print("")
-    print("E2E smoke test: PASS")
+    with app.app_context():
+        bad = ledger.verify_chain()
+        assert bad is None, f"chain broken at {bad}"
+    print("11. audit chain intact: ok")
+
+    Path(src_pdf).unlink(missing_ok=True)
+    Path(clean_pdf).unlink(missing_ok=True)
 
 
 if __name__ == "__main__":
     main()
-

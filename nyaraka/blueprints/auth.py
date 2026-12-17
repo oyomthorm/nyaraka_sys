@@ -8,7 +8,7 @@ from flask_jwt_extended import (
     jwt_required,
 )
 
-from nyaraka.extensions import db
+from nyaraka.extensions import db, limiter
 from nyaraka.models.user import User
 from nyaraka.services import ledger, passwords
 from nyaraka.services.errors import error_response
@@ -30,6 +30,7 @@ def _token_pair(user: User) -> dict:
 
 
 @bp.post("/login")
+@limiter.limit("10 per minute")
 def login():
     body = request.get_json(silent=True) or {}
     email = (body.get("email") or "").strip().lower()
@@ -57,6 +58,7 @@ def login():
 
 @bp.post("/refresh")
 @jwt_required(refresh=True)
+@limiter.limit("60 per hour")
 def refresh():
     user_id = UUID(get_jwt_identity())
     user = db.session.get(User, user_id)

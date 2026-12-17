@@ -48,7 +48,7 @@ nyaraka-db, nyaraka-redis, nyaraka-flower.
 
 ## 6. Verify
 
-- Open http://localhost:5000/healthz  ->  {"status":"ok"}
+- Open http://localhost:5050/healthz  ->  {"status":"ok"}
 - Open http://localhost:5555 (Flower) -> login with credentials from .env
 
 ## 7. First end-to-end distribution
@@ -57,7 +57,7 @@ Upload a master, add a recipient, distribute, then download the unique copy.
 
 Upload master (PowerShell; curl.exe avoids the PS alias for Invoke-WebRequest):
 
-    curl.exe -X POST http://localhost:5000/documents `
+    curl.exe -X POST http://localhost:5050/documents `
       -H "Authorization: Bearer <token>" `
       -F "file=sample.pdf"
 
@@ -67,14 +67,14 @@ because PowerShell sometimes eats the @ during paste.
 
 Add recipient:
 
-    curl.exe -X POST http://localhost:5000/recipients `
+    curl.exe -X POST http://localhost:5050/recipients `
       -H "Authorization: Bearer <token>" `
       -H "Content-Type: application/json" `
       -d "{\"name\":\"Alice\",\"email\":\"alice@example.com\"}"
 
 Distribute:
 
-    curl.exe -X POST http://localhost:5000/documents/<doc_id>/distribute `
+    curl.exe -X POST http://localhost:5050/documents/<doc_id>/distribute `
       -H "Authorization: Bearer <token>" `
       -H "Content-Type: application/json" `
       -d "{\"recipient_ids\":[\"<recipient_id>\"]}"

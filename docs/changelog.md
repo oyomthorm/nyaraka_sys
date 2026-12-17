@@ -4,10 +4,79 @@ All notable changes. Format: Keep a Changelog, versioning: SemVer.
 
 ## [Unreleased]
 
+### Batch 8a — prod stack validation (container e2e)
+
+First full end-to-end validation of the containerized prod stack:
+docker-compose.prod.yml + nginx TLS + Redis broker.
+
+Findings and fixes:
+
+- **Security boundary (finding 10).** `distribution.py` called
+  `fingerprint.build()` during `POST /distribute`, requiring
+  `NYARAKA_MASTER_KEY` in `nyaraka-web`. Contradicted `security.md` §3
+  (web must never have the key). Design docs (architecture.md §4.1,
+  distribution-flow.md, watermarking.md §5) all said the *worker* builds
+  it — code did the opposite. Fixed: web creates `Distribution` rows with
+  `pending:<rid>:<did>` placeholder; `mark` worker builds the real payload
+  in-process (with the key) and overwrites the placeholder.
+  **§3 is now code-enforced** — `nyaraka-web` no longer has a code path
+  to `fingerprint.build()`.
+- **Broker config (finding 11).** `celery_app.py` hardcoded
+  `filesystem://` broker even in prod, ignoring `REDIS_URL`. Fixed:
+  `NYARAKA_CELERY_BROKER` env var switches broker; dev uses filesystem
+  (per deployment.md §1), prod uses Redis.
+- **Redis dependency (finding 12).** `redis-py 5.2.1` incompatible with
+  kombu 5.7.0's Redis transport (`VersionMismatch` on worker start).
+  Pinned to `redis==6.1.0`.
+- **Storage isolation (finding 13).** `storage/` is per-container
+  filesystem. Web uploaded a master to its own container layer; mark
+  worker's lookup read its own (empty) `storage/` → `master missing`.
+  Fixed: shared named volume `nyaraka_storage` mounted at `/app/storage`
+  in web, mark, decode.
+- **Volume ownership (finding 14).** Newly created `nyaraka_storage` was
+  root-owned because Docker only copies image content into a named volume
+  if the directory exists in the image with proper ownership. Web got
+  `PermissionError` on `POST /documents` → 500. Fixed: Dockerfile
+  pre-creates `/app/storage/{masters,distributed,evidence}` and chowns
+  them to `nyaraka` before the `USER` switch.
+- **Port conflict.** Host port 5000 was occupied by another service. Moved
+  all Nyaraka port references to 5050 (gunicorn, nginx, compose, Dockerfile,
+  dev-env.ps1, docs).
+- **nginx DNS cache after partial recreate.** `up --force-recreate` with a
+  subset of services left nginx resolving a stale web container IP → 502.
+  Full `down` + `up` recreates the gateway with fresh DNS. Now documented.
+- **MASTER_KEY isolation verification.** The earlier `sh -c 'test -n "$VAR"'`
+  test gave false positives because `dev-env.ps1` sets the variable in the
+  host shell. Authoritative check is `docker inspect <container> --format
+  '{{json .Config.Env}}'`. Documented in security.md §3.
+
+Validated end-to-end: `/auth/login` → upload → recipients → distribute
+(`dct_page_image`) → Redis dispatch → mark worker (builds payload with key)
+→ download → T2 (page 1 text empty) → `/forensics/decode` → confidence=high
+→ matched recipient.
+
+Test: `tests/smoke_prod_e2e.py` — full flow via HTTPS gateway.
+
+
 ### Added
 
+- `dct_page_image` - covert 8x8 DCT frequency-domain watermark (closes T2)
+  - Renders page 1 at 200 DPI, embeds 608-bit payload via DCT coefficient sign
+  - REPETITION=5 majority vote, DELTA=10 for robustness
+  - Page 1 becomes image-only: text extractors see zero bytes, no visual anomaly
+  - Survives PDF re-save, high-quality JPEG, mild crop
+  - Requires scipy + Pillow
 - Documentation tree (docs/) - architecture, schema, watermarking,
   API, security, deployment, operations, glossary, contributing.
+
+### Changed
+
+- Registry order: dct_page_image, pymupdf_text, aegis_freq (stub), homoglyph
+- `aegis_freq` documented as v0.2 stub (raises NotImplementedError)
+
+### Security
+
+- T2 (recipient detects marking) closed by dct_page_image for covert path
 
 ## [0.1.0] - TBD
 
@@ -23,6 +92,7 @@ All notable changes. Format: Keep a Changelog, versioning: SemVer.
 
 ### Planned
 
+- Real `aegis_freq` frequency-domain implementation (spread-spectrum, Hadamard)
 - Coded fingerprints (Tardos / ECC) for collusion resistance
 - OCR preprocessing for scanned leaks (analog hole mitigation)
 - Prometheus metrics endpoint

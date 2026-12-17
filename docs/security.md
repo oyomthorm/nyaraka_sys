@@ -1,4 +1,4 @@
-# Security Model
+﻿# Security Model
 
 **Status:** draft
 
@@ -38,7 +38,7 @@ Enforced by nyaraka/middleware/rbac.py decorators on every route.
 |--------|-------|----------|
 | NYARAKA_SECRET_KEY | Flask signing, docker secret | quarterly |
 | NYARAKA_JWT_SECRET | JWT signing | quarterly |
-| NYARAKA_MASTER_KEY | payload AEAD encryption, **only in nyaraka-mark** | yearly, dual-key overlap |
+| NYARAKA_MASTER_KEY | payload AEAD encryption, **only in nyaraka-mark and nyaraka-decode** | yearly, dual-key overlap |
 | POSTGRES_PASSWORD | db | quarterly |
 
 **nyaraka-web never has NYARAKA_MASTER_KEY.** Only nyaraka-mark can
@@ -54,6 +54,8 @@ encrypt or decrypt fingerprints. This means:
 
 Deployment enforces the separation: NYARAKA_MASTER_KEY is injected via
 Docker secret only into the nyaraka-mark container.
+
+**Note:** The boundary is enforced by deployment, not code isolation. `nyaraka.services.fingerprint` reads `NYARAKA_MASTER_KEY` from the environment if present. Web-tier code paths must not call into it; 
 
 ## 4. Audit integrity
 
@@ -76,7 +78,7 @@ audit_log is a hash chain:
 | DoS - upload spam | rate limiter per-IP and per-user on upload/decode |
 | Elevation - role bypass | central RBAC decorator, audited role changes |
 | **T1** recipient reads own mark | AEAD-encrypted payload, key not on recipient side |
-| **T2** recipient detects marking | no magic bytes, no version tag |
+| **T2** recipient detects marking | dct_page_image: no text, no visual anomaly (T2 closed); pymupdf_text: hex extractable (accepted for non-sensitive docs) |
 | **T3** recipient strips mark | doc_hash_prefix binds payload to issued copy |
 | **T4** recipient forges mark | AEAD tag requires master key |
 | **T5** collusion | v2 coded fingerprints |

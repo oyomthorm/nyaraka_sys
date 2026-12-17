@@ -16,11 +16,18 @@ class Config:
     SQLALCHEMY_ENGINE_OPTIONS = {"pool_pre_ping": True}
     JSON_SORT_KEYS = False
 
-    # Upload cap: 50 MB
     MAX_CONTENT_LENGTH = 50 * 1024 * 1024
 
-    # JWT
     JWT_SECRET_KEY = os.environ.get("NYARAKA_JWT_SECRET", SECRET_KEY)
     JWT_ACCESS_TOKEN_EXPIRES = timedelta(hours=1)
     JWT_REFRESH_TOKEN_EXPIRES = timedelta(days=30)
     JWT_TOKEN_LOCATION = ["headers"]
+
+    RATELIMIT_ENABLED = os.environ.get(
+        "NYARAKA_RATELIMIT_ENABLED", "1"
+    ) == "1"
+    RATELIMIT_STORAGE_URI = os.environ.get(
+        "NYARAKA_RATELIMIT_STORAGE", "memory://"
+    )
+    RATELIMIT_HEADERS_ENABLED = True
+    RATELIMIT_STRATEGY = "fixed-window"

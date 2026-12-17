@@ -1,200 +1,147 @@
-# Deployment
+# Deployment Guide
 
-Nyaraka runs as a six-service container stack behind Nginx. This document
-describes the production-style deployment on a single host.
+**Status:** draft
 
-## Stack
+Target: single-host Docker Compose. Kubernetes manifests in deploy/k8s/ are
+a v0.3 concern.
 
-| Service | Purpose | Port (host) |
-|---|---|---|
-| nginx | HTTP front door, proxies to api and flower | 8080 |
-| api | Flask control plane (Flask + SQLAlchemy + JWT) | internal 5000 |
-| celery-worker | Data plane: mark + decode tasks | internal |
-| flower | Celery monitoring dashboard | internal 5555 (via nginx /flower/) |
-| postgres | Ledger (audit chain + application rows) | 5433 |
-| redis | Broker for Celery | internal 6379 |
+## 1. Two modes
 
-Persistent state lives in two places:
-- `postgres_data` Docker volume (DB)
-- `./storage/` bind mount (masters, distributed, evidence — content-addressed files)
+| Mode | When | DB | Broker |
+|------|------|----|--------|
+| Dev (Windows, native) | local iteration | PostgreSQL 17 on localhost:5432 | Celery filesystem |
+| Prod (Docker Compose) | staging + production | postgres:16 in container | Redis 7 |
 
-Redis has no persistence. The broker only carries in-flight tasks; in-flight
-tasks are lost on Redis restart. This is the correct behaviour for v0.1.
+Dev mode is what `docs/getting-started.md` describes. Prod mode is below.
 
-## Prerequisites
+## 2. Server prerequisites (prod)
 
-- Docker Desktop 4.100 or later (ships Docker CLI 29.x). Docker Desktop is
-  required on Windows because it bundles WSL2 and a Linux VM.
-- WSL2 enabled. Verify with `wsl --status`. Expect `Default Version: 2`.
-- 8 GB RAM recommended; 4 GB minimum.
-- Ports 8080 and 5433 free on the host.
+- Ubuntu 22.04 LTS or Windows 10/11 with Docker Desktop 4.x
+- Docker Engine 24+ / Compose v2
+- 2 vCPU / 4 GB RAM minimum
+- TLS certificate (fullchain.pem + privkey.pem) in deploy/certs/
 
-## Environment file: .env.docker
+## 3. Files that compose the prod stack
 
-`.env.docker` is required and is in `.gitignore` (do not commit). Copy from
-`.env.docker.example` and fill in real values.
+| File | Purpose |
+|------|---------|
+| Dockerfile | Multi-stage python:3.12-slim image |
+| docker-compose.prod.yml | 7 services: db, redis, web, mark, decode, flower, gateway |
+| deploy/gunicorn.conf.py | 4 workers x 2 threads |
+| deploy/nginx.conf | TLS termination + /flower basic auth |
+| .env.prod.example | template - copy to .env.prod |
 
-Required variables:
+## 4. First-time deployment
 
-- `NYARAKA_SECRET_KEY` — 64 hex chars
-- `NYARAKA_JWT_SECRET` — 64 hex chars
-- `NYARAKA_MASTER_KEY` — 64 hex chars. Must match `.env` if you want
-  continuity with native-mode distributions. A different key means previously
-  distributed payloads become undecodable in-container.
-- `DATABASE_URL=postgresql://nyaraka:devpassword@postgres:5432/nyaraka`
-- `REDIS_URL=redis://redis:6379/0`
-- `NYARAKA_CELERY_BROKER=redis`
+    cp .env.prod.example .env.prod
+    # edit .env.prod: fill POSTGRES_PASSWORD, NYARAKA_* keys
+    mkdir -p deploy/certs
+    # place fullchain.pem, privkey.pem, flower.htpasswd in deploy/certs/
 
-Generate real secrets once:
-
-    python -c "import secrets; print(secrets.token_hex(32))"
-
-Use the output three times (one for each of the three secrets).
-
-## First run
-
-    docker compose build
-    docker compose up -d
-    Start-Sleep -Seconds 25
-    docker compose ps
-
-Expect six services. Postgres, redis, and api should show `(healthy)`;
-celery-worker, flower, and nginx should show `Up`.
-
-Create an admin user:
-
-    docker compose exec api flask nyaraka create-admin --email admin@example.com --password <pw>
+    docker compose -f docker-compose.prod.yml build
+    docker compose -f docker-compose.prod.yml up -d
+    docker compose -f docker-compose.prod.yml exec nyaraka-web alembic upgrade head
+    docker compose -f docker-compose.prod.yml exec nyaraka-web \\
+        flask nyaraka create-admin --email admin@yourorg.local
 
 Verify:
 
-    curl http://127.0.0.1:8080/
-    # {"service": "nyaraka", "version": "0.1.0", "endpoints": {...}}
+    curl -k https://localhost/healthz       # {"status":"ok"}
+    curl -k https://localhost/readyz        # {"status":"ok"}
+    docker compose -f docker-compose.prod.yml ps
 
-    curl http://127.0.0.1:8080/readyz
-    # {"status": "ok"}
+## 5. Upgrades
 
-Flower:
+    git pull
+    docker compose -f docker-compose.prod.yml build
+    docker compose -f docker-compose.prod.yml up -d
+    docker compose -f docker-compose.prod.yml exec nyaraka-web alembic upgrade head
 
-    http://127.0.0.1:8080/flower/   basic auth: admin / changeme
+Zero-downtime upgrade (when web is scaled >1) - see docs/operations.md.
 
-## Updating the stack
+## 6. Environment variables
 
-`docker compose build` and `docker compose up -d` are separate operations:
+| Variable | Required | Example |
+|----------|----------|---------|
+| POSTGRES_PASSWORD | yes | 64-hex |
+| NYARAKA_SECRET_KEY | yes | 64-hex |
+| NYARAKA_JWT_SECRET | yes | 64-hex |
+| NYARAKA_MASTER_KEY | yes (mark only) | 64-hex |
+| NYARAKA_LOG_LEVEL | yes | info |
+| NYARAKA_FORCE_HTTPS | yes | true |
 
-- `build` produces new images on disk
-- `up -d --force-recreate <service>` replaces the running container with the new image
+**NYARAKA_MASTER_KEY must NOT be present in the nyaraka-web container.**
+Only nyaraka-mark needs it. See docs/security.md section 3.
 
-After any change to `requirements.txt`, `Dockerfile`, or source under
-`nyaraka/`, `nyaraka_engine/`, or `nyaraka_worker/`, run both:
+## 7. Scaling
 
-    docker compose build --no-cache api celery-worker flower
-    docker compose up -d --force-recreate api celery-worker flower
+| Service | Scale rule |
+|---------|-----------|
+| nyaraka-web | horizontal behind gateway |
+| nyaraka-mark | scale by queue depth (Flower metric) |
+| nyaraka-decode | usually 1 |
+| nyaraka-db | vertical first, then read replica |
 
-`--no-cache` is belt-and-suspenders after a requirements change. The Docker
-layer cache usually invalidates on the COPY, but `--no-cache` removes any
-doubt at the cost of a 3-6 min rebuild.
+## 8. Backups
 
-Never rebuild only `api` when requirements changed. `celery-worker` and
-`flower` share the same image; they will crash on startup with a missing
-module even if `api` works.
+See docs/operations/backup-restore.md.
 
-## Scaling the worker
+## 9. What is NOT in this stack yet
 
-Batch 6b added a Postgres advisory lock around `write_audit()`. This makes
-`celery-worker --concurrency=N` safe for any N. The default is 4.
+- Kubernetes manifests (v0.3)
+- Celery Beat (Batch 7)
+- aegis_freq real implementation (Batch 7)
 
-To increase:
+## 10. First-run checklist (lessons from prod validation)
 
-    # Edit docker-compose.yml: --concurrency=4 -> --concurrency=8
-    docker compose up -d --force-recreate celery-worker
+Every prod deployment should verify these — each was a real bug found when
+the container stack was first run end-to-end.
 
-Multiple worker replicas are also supported:
+### Pre-flight
 
-    docker compose up -d --scale celery-worker=2
+- [ ] `.env.prod` contains 64-hex values for `POSTGRES_PASSWORD`, `NYARAKA_SECRET_KEY`, `NYARAKA_JWT_SECRET`. `NYARAKA_MASTER_KEY` is in **`.env.prod.mark` only**, not `.env.prod`.
+- [ ] `.env.prod` includes `NYARAKA_CELERY_BROKER=redis://nyaraka-redis:6379/0` and `FLASK_APP=nyaraka`.
+- [ ] `.dockerignore` excludes `.env`, `.env.*`, `*.env`, `.env.prod`, `.env.prod.mark`.
+- [ ] `deploy/certs/` has `fullchain.pem`, `privkey.pem`, `flower.htpasswd`.
+- [ ] `requirements.txt` includes `gunicorn`, `flower`, `redis==6.1.0` (5.x crashes workers — kombu needs >= 6.1.0).
+- [ ] No stale containers: `docker compose down --remove-orphans`.
 
-The advisory lock serializes audit writes across all replicas. No further
-synchronization is needed.
+### Compose commands — every one needs --env-file
 
-## Teardown
+    docker compose --env-file .env.prod -f docker-compose.prod.yml <cmd>
 
-    docker compose stop      # stop, preserve everything
-    docker compose down      # stop + remove containers, preserve volumes
-    docker compose down -v   # **DESTRUCTIVE** removes postgres_data volume
+Without `--env-file .env.prod`, compose doesn't interpolate `${POSTGRES_PASSWORD}` — `env_file:` inside services is container-runtime env, not compose substitution.
 
-`down -v` wipes the database. `./storage/` is a bind mount so it survives,
-but DB rows that reference those files are gone. Do not run `down -v` without
-a backup (see `operations.md`).
+### After up -d
 
-## Common failures
+- [ ] `docker compose ps` — 7 services, db + redis Healthy
+- [ ] MASTER_KEY isolation via `docker inspect` (NOT via `exec sh -c 'test -n "$VAR"'` — false positives from host env):
+      docker inspect nyaraka_sys-nyaraka-web-1 --format '{{json .Config.Env}}' | ConvertFrom-Json | Select-String MASTER
+      # expected: no match
+      docker inspect nyaraka_sys-nyaraka-mark-1 --format '{{json .Config.Env}}' | ConvertFrom-Json | Select-String MASTER
+      # expected: NYARAKA_MASTER_KEY=<64 hex>
+- [ ] `alembic upgrade head` in nyaraka-web
+- [ ] `flask --app nyaraka nyaraka create-admin --email ... --password ...`
+- [ ] `curl -sk https://localhost/healthz` -> {"status":"ok"}
+- [ ] `curl -sk https://localhost/readyz` -> {"status":"ok"}
+- [ ] Storage volume shared + writable:
+      docker compose exec -T nyaraka-web sh -c 'ls -la /app/storage/'
+      # expected: masters/ distributed/ evidence/ owned by nyaraka:nyaraka
+- [ ] Redis broker active in workers:
+      docker compose exec -T nyaraka-mark python -c "from nyaraka_worker.celery_app import celery_app; print(celery_app.conf.broker_url)"
+      # expected: redis://nyaraka-redis:6379/0
+- [ ] `python tests/smoke_prod_e2e.py` -> PROD E2E PASS
 
-### api restarts, log shows psycopg2.OperationalError: could not connect
+### Common failure modes
 
-Postgres healthcheck has not passed yet. Wait 15-20 seconds and re-check
-`docker compose ps`. If it still fails, `docker compose logs postgres`. A
-failed cluster init is rare and usually a host volume permission issue.
-
-### celery-worker restarts, log shows ModuleNotFoundError: packaging or redis
-
-The image was built before the dependency was added, and `docker compose up
--d` reused the old image. Fix:
-
-    docker compose build --no-cache celery-worker
-    docker compose up -d --force-recreate celery-worker
-
-### nginx restarts, log shows host not found in upstream flower:5555
-
-Static upstream blocks resolve hostnames once at startup. The committed
-`nginx/nginx.conf` uses `resolver 127.0.0.11` plus variable `proxy_pass`,
-which resolves at request time and does not fail on startup. If you see this,
-confirm `nginx/nginx.conf` matches the committed version, then
-`docker compose restart nginx`.
-
-### 502 Bad Gateway on /flower/
-
-Flower is not running. `docker compose ps` to see if `flower` is Restarting.
-`docker compose logs flower` shows the crash. Most common today is a missing
-dependency (same as the worker). Fix as above.
-
-### 502 Bad Gateway on everything
-
-Api is down or nginx has a stale upstream IP. `docker compose ps` shows if
-`api` is `Up (healthy)`. If it is, `docker compose exec nginx nginx -s reload`
-refreshes the config without restarting nginx.
-
-## Six hard-won lessons
-
-These are the bugs that cost the most time during the first container
-bring-up. All are fixed in the current tree; documenting them so they do not
-return.
-
-1. **kombu 5.7.0 imports `packaging.version` at module load** but does not
-   declare `packaging` as a dependency. `python:3.13-slim` does not ship
-   `packaging`. Add `packaging>=23.0` to `requirements.txt`.
-
-2. **kombu Redis transport needs `redis-py`**, but celery and flower do not
-   pull it in transitively. Add `redis>=5.0.0` to `requirements.txt`. Without
-   it, worker and flower crash with `AttributeError: 'NoneType' object has
-   no attribute 'Redis'` when kombu tries to subclass `redis.Redis`.
-
-3. **`docker compose build` does not restart containers.** `up -d
-   --force-recreate <service>` is required. Without it, `docker compose logs`
-   shows logs from the stale container, which look identical to a pre-build
-   failure and can send you down a debugging rabbit hole.
-
-4. **Nginx static upstream blocks cache DNS at startup.** If the upstream
-   container restarts (new IP), nginx keeps using the old IP and returns 502.
-   Fix: `resolver 127.0.0.11 valid=10s ipv6=off;` plus `set $upstream
-   "http://host:port"; proxy_pass $upstream;`. Combine with `nginx -s reload`
-   after config changes.
-
-5. **pywin32 is Windows-only.** `kombu.transport.filesystem` imports it on
-   Windows; nothing else needs it. Marker: `pywin32>=308; sys_platform ==
-   "win32"` in `requirements.txt`.
-
-6. **Docker Desktop 4.100+ ships a single `docker.exe` CLI.** Older docs
-   (including our own early notes) refer to `com.docker.cli.exe` as the engine
-   binary. That file no longer exists; `docker.exe` is the full CLI. Diagnose
-   `docker: command not found` by checking
-   `C:\Program Files\Docker\Docker\resources\bin\docker.exe` exists and is on
-   PATH.
-
+| Symptom | Cause | Fix |
+|---|---|---|
+| POST /documents 500 | /app/storage root-owned in volume | Dockerfile must mkdir /app/storage/... + chown nyaraka before USER; then docker volume rm and re-up |
+| POST /distribute 500 (MASTER_KEY not set) | web trying to build fingerprint | confirm distribution.py uses pending: placeholder, not fingerprint.build |
+| POST /distribute 202, task stuck pending | filesystem broker or wrong broker URL | check celery_app.py reads NYARAKA_CELERY_BROKER; docker inspect shows it in mark env |
+| worker restarting VersionMismatch | redis-py < 6.1.0 | pin redis==6.1.0 in requirements.txt + pyproject.toml |
+| 502 after up --force-recreate subset | nginx DNS cache to stale web IP | full down + up -d (recreates gateway with fresh DNS) |
+| flask nyaraka create-admin: "Could not locate Flask app" | FLASK_APP not set | add FLASK_APP=nyaraka to .env.prod; or use flask --app nyaraka prefix |
+| host port 5000 in use | another service on same port | change to 5050 in gunicorn/nginx/compose/Dockerfile/dev-env.ps1 |
+...(pre-flight + compose note)...
+...(...)

@@ -10,9 +10,22 @@ def ping_cmd():
 
 
 @nyaraka_cli.command("verify-audit-chain")
-def verify_audit_chain_cmd():
+@click.option(
+    "--since",
+    default=None,
+    help="ISO timestamp; only raise on tamper at rows created at or after this.",
+)
+def verify_audit_chain_cmd(since: str | None):
     """Walk the audit chain and verify every row_hash and prev_hash link."""
     from nyaraka.services import ledger
+
+    if since:
+        bad, scanned = ledger.verify_chain_since(since)
+        if bad is None:
+            click.echo(f"Audit chain OK ({scanned} rows since {since}).")
+            return
+        click.echo(f"Audit chain BROKEN at row id={bad} (since {since})", err=True)
+        raise SystemExit(1)
 
     bad = ledger.verify_chain()
     if bad is None:

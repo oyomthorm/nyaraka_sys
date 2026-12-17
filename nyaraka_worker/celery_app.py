@@ -1,65 +1,59 @@
-"""Celery application for Nyaraka data-plane tasks.
+"""Celery application — broker is env-driven.
 
-Broker selection:
-  - NYARAKA_CELERY_BROKER=redis  -> REDIS_URL (or NYARAKA_REDIS_URL) is required.
-  - default (unset or filesystem) -> filesystem broker under ./.celery/broker.
+NYARAKA_CELERY_BROKER set (prod):   Redis broker + backend.
+NYARAKA_CELERY_BROKER unset (dev):  filesystem broker in ./.celery/.
 
-The filesystem broker keeps the native Windows dev flow running without Redis.
-The Redis broker is used by docker-compose.
+Filesystem broker (dev, Windows-friendly): files are dropped into
+.celery/broker/ and picked up by a worker process started with:
+
+    celery -A nyaraka_worker.celery_app.celery_app worker --pool=solo --loglevel=info
+
+--pool=solo is required on Windows: the prefork pool does not work there.
+
+For tests, tasks are invoked synchronously via .apply() - no worker needed.
 """
-from __future__ import annotations
-
 import os
 from pathlib import Path
 
 from celery import Celery
 
-_BROKER_MODE = os.environ.get("NYARAKA_CELERY_BROKER", "filesystem").lower()
+_BASE = Path(__file__).resolve().parent.parent
+_CELERY_DIR = _BASE / ".celery"
 
-_INCLUDES = [
-    "nyaraka_worker.tasks.mark",
-    "nyaraka_worker.tasks.decode",
-]
+for _sub in ("broker", "processed", "results"):
+    (_CELERY_DIR / _sub).mkdir(parents=True, exist_ok=True)
 
-_COMMON_CONF = dict(
-    task_serializer="json",
-    result_serializer="json",
-    accept_content=["json"],
-    timezone="UTC",
-    enable_utc=True,
-    task_track_started=True,
-    result_extended=True,
-)
+_REDIS_BROKER = os.environ.get("NYARAKA_CELERY_BROKER")
 
-if _BROKER_MODE == "redis":
-    _redis_url = os.environ.get("NYARAKA_REDIS_URL") or os.environ.get("REDIS_URL")
-    if not _redis_url:
-        raise RuntimeError(
-            "NYARAKA_CELERY_BROKER=redis but REDIS_URL/NYARAKA_REDIS_URL is unset"
-        )
+if _REDIS_BROKER:
     celery_app = Celery(
-        "nyaraka_worker",
-        broker=_redis_url,
-        backend=_redis_url,
-        include=_INCLUDES,
+        "nyaraka",
+        broker=_REDIS_BROKER,
+        backend=_REDIS_BROKER,
     )
-    celery_app.conf.update(result_expires=3600, **_COMMON_CONF)
 else:
-    BROKER_DIR = Path(os.environ.get("NYARAKA_CELERY_BROKER_DIR", "./.celery/broker")).resolve()
-    RESULT_DIR = Path(os.environ.get("NYARAKA_CELERY_RESULT_DIR", "./.celery/results")).resolve()
-    BROKER_DIR.mkdir(parents=True, exist_ok=True)
-    RESULT_DIR.mkdir(parents=True, exist_ok=True)
     celery_app = Celery(
-        "nyaraka_worker",
+        "nyaraka",
         broker="filesystem://",
-        backend="file:///" + RESULT_DIR.as_posix(),
-        include=_INCLUDES,
+        backend=f"file:///{_CELERY_DIR.as_posix()}/results",
     )
     celery_app.conf.update(
         broker_transport_options={
-            "data_folder_in": BROKER_DIR.as_posix(),
-            "data_folder_out": BROKER_DIR.as_posix(),
+            "data_folder_in": str(_CELERY_DIR / "broker"),
+            "data_folder_out": str(_CELERY_DIR / "broker"),
+            "processed_folder": str(_CELERY_DIR / "processed"),
         },
-        **_COMMON_CONF,
     )
 
+celery_app.conf.update(
+    task_serializer="json",
+    accept_content=["json"],
+    result_serializer="json",
+    timezone="UTC",
+    enable_utc=True,
+    task_track_started=True,
+    imports=(
+        "nyaraka_worker.tasks.mark",
+        "nyaraka_worker.tasks.decode",
+    ),
+)

@@ -1,4 +1,4 @@
-# Watermarking Engine
+﻿# Watermarking Engine
 
 **Status:** draft
 
@@ -31,9 +31,10 @@ nyaraka.services.fingerprint (see 4).
 
     # nyaraka_engine/registry.py
     _METHODS = {
-        "aegis_freq":    AegisFreqMethod(),
-        "pymupdf_text":  PyMuPDFTextMethod(),
-        "homoglyph":     HomoglyphMethod(),
+        "dct_page_image": DctPageImageMethod(),  # v0.1 - covert, T2 closed
+        "pymupdf_text":   PyMuPDFTextMethod(),   # v0.1 - detectable fallback
+        "aegis_freq":     AegisFreqMethod(),     # v0.2 stub, raises NotImplementedError
+        "homoglyph":      HomoglyphMethod(),     # v0.1 - text-only
     }
 
     def get_method(name): return _METHODS[name]
@@ -43,11 +44,12 @@ nyaraka.services.fingerprint (see 4).
 
 | Method | Covert? | Survives | Does NOT survive |
 |--------|---------|----------|-------------------|
+| dct_page_image | YES | PDF re-save, high-quality JPEG, mild crop | heavy re-render, print-scan, OCR |
 | aegis_freq | YES | PDF re-save, mild compression, crop | heavy re-render, print-scan |
 | pymupdf_text | no | text extraction, copy | flattening, OCR |
 | homoglyph | no | plain-text copy, HTML render | PDF (glyph encoded) |
 
-Default for PDFs: aegis_freq.
+Default for PDFs: pymupdf_text. Covert option: dct_page_image (use require_covert=true).
 Fallback for text-heavy PDFs on non-sensitive plans: pymupdf_text.
 homoglyph banned for docs tagged high-sensitivity (see 8).
 
@@ -89,7 +91,7 @@ Threats and mitigations:
 | # | Threat | Mitigation | Status |
 |---|--------|-----------|--------|
 | T1 | Recipient decodes their own mark | Payload is AEAD-encrypted; recipient has no key | OK |
-| T2 | Recipient detects Nyaraka marking | No magic bytes, no version tag, random-looking | OK |
+| T2 | Recipient detects Nyaraka marking | dct_page_image: no text layer, no visual anomaly; pymupdf_text: hex text extractable | OK (per method, see 4.2) |
 | T3 | Recipient strips mark before leaking | Payload carries doc_hash_prefix; distributed_hash in ledger; strip = provable alteration | OK |
 | T4 | Recipient forges another recipient mark | AEAD tag requires master key | OK |
 | T5 | Two recipients diff copies to isolate mark | v2: coded fingerprints (ECC) with redundancy | Planned |
@@ -222,3 +224,51 @@ v2: coded fingerprints (Tardos or orthogonal ECC). Every copy embeds a
 different set of redundant code bits across regions; removal of a subset
 still identifies at least one of the colluding recipients. Tracked in
 docs/changelog.md.
+
+## 4.2 Method tradeoffs (v0.1)
+
+Two working methods ship in v0.1. Neither is strictly better - they serve
+different document classes. Choose per-document via the `method` field on
+`POST /documents/<id>/distribute`.
+
+| Property | pymupdf_text | dct_page_image |
+|----------|--------------|----------------|
+| Text extractable from page 1? | yes | **no** |
+| Copy-paste / search on page 1? | yes | **no** |
+| Screen-reader accessible? | yes | **no** (page 1 only) |
+| Visible to pdfminer / pdftotext? | **yes** (hex string) | **no** |
+| Robust to JPEG recompress? | yes | yes (high quality) |
+| Robust to print+scan? | yes | partial |
+| Page 1 file size | unchanged | ~5-10x |
+| Survives PDF re-save? | yes | yes |
+| Detectable by recipient? | **yes** | **no** |
+| Covert (require_covert ok)? | no | **yes** |
+
+### Decision guide
+
+- **Non-sensitive docs, need searchability** -> `pymupdf_text` (default).
+- **Sensitive docs (contracts, NDAs, board packs)** -> `dct_page_image`
+  with `require_covert=true`. Recipient cannot detect the mark.
+- **Legacy text-only uploads** -> `homoglyph` (v0.2).
+
+### Why dct_page_image preserves visible content but not text
+
+Page 1 is rendered at 200 DPI to grayscale, marked in the DCT domain,
+and re-embedded as a PNG. The rendered pixels are essentially identical
+to the original (DELTA=6 => <0.1 gray-level amplitude perturbation). To
+a reader, the page looks *exactly* the same. But the PDF no longer
+contains a text layer on page 1 - it contains an image. That trade-off
+is the entire point: no text, no detectable mark.
+
+### v0.2 improvements planned
+
+- **Per-document stride** (currently stride derives from page size only).
+  Two marked copies of the same doc have the same block pattern; a
+  collusion attack could diff their DCT coefficient maps. v0.2 will
+  seed stride from the doc hash + a per-distribution nonce.
+- **Image-domain redundancy** - embed in a subset of PNG palette
+  entries in addition to DCT, for extra robustness against heavy
+  recompression.
+- **True `aegis_freq`** - the current stub is reserved for a proper
+  frequency-domain implementation with sync markers and error-
+  correcting codes.

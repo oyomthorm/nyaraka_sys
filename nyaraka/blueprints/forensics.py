@@ -1,55 +1,103 @@
-"""Forensics blueprint -- submit evidence, retrieve decode result."""
-from __future__ import annotations
+import os
+from uuid import UUID
 
 from flask import Blueprint, jsonify, request
 
-from nyaraka.extensions import db
+from nyaraka.extensions import db, limiter
 from nyaraka.middleware.rbac import current_actor_id, require_role
-from nyaraka.models import Evidence
-from nyaraka.services import storage, task_dispatch
+from nyaraka.models.distribution import Distribution
+from nyaraka.models.evidence import Evidence
+from nyaraka.models.recipient import Recipient
+from nyaraka.services import ledger, storage
 from nyaraka.services.errors import error_response
-from nyaraka.utils.hashing import sha256_bytes
 
-forensics_bp = Blueprint("forensics", __name__, url_prefix="/forensics")
+bp = Blueprint("forensics", __name__, url_prefix="/forensics")
 
 
-@forensics_bp.post("/decode")
+def _evidence_repr(e: Evidence) -> dict:
+    out = {
+        "evidence_id": str(e.id),
+        "storage_uri": e.storage_uri,
+        "confidence": e.confidence,
+        "status": "done" if e.confidence is not None else "pending",
+        "report": e.report,
+        "created_at": e.created_at.isoformat() if e.created_at else None,
+    }
+    if e.matched_distribution_id:
+        out["matched_distribution_id"] = str(e.matched_distribution_id)
+        dist = db.session.get(Distribution, e.matched_distribution_id)
+        if dist:
+            r = db.session.get(Recipient, dist.recipient_id)
+            if r:
+                out["matched_recipient"] = {
+                    "id": str(r.id),
+                    "name": r.name,
+                    "email": r.email,
+                }
+    return out
+
+
+@bp.post("/decode")
 @require_role("admin", "auditor")
-def decode():
+@limiter.limit("20 per minute")
+def submit_evidence():
     if "file" not in request.files:
-        return error_response("MISSING_FILE", "multipart field file is required", 400)
+        return error_response(
+            "NO_FILE", "multipart field 'file' is required", 400
+        )
     f = request.files["file"]
+    if not f.filename:
+        return error_response(
+            "EMPTY_FILENAME", "uploaded file has no filename", 400
+        )
     data = f.read()
     if not data:
         return error_response("EMPTY_FILE", "uploaded file is empty", 400)
-    uri, digest = storage.put("evidence", data)
-    try:
-        actor = current_actor_id()
-    except Exception:
-        actor = None
-    ev = Evidence(
-        storage_uri=uri,
-        submitted_by=actor,
-        report={"sha256": digest, "filename": f.filename, "size": len(data)},
+
+    uri, sha = storage.put("evidence", data)
+
+    existing = db.session.execute(
+        db.select(Evidence).where(Evidence.storage_uri == uri)
+    ).scalar_one_or_none()
+    if existing:
+        if existing.confidence is None and os.environ.get(
+            "NYARAKA_ASYNC_JOBS", "1"
+        ) == "1":
+            from nyaraka.services import task_dispatch
+            task_dispatch.enqueue_decode(str(existing.id))
+        return jsonify(_evidence_repr(existing)), 202
+
+    actor = current_actor_id()
+    evidence = Evidence(storage_uri=uri, submitted_by=actor)
+    db.session.add(evidence)
+    db.session.flush()
+
+    ledger.write_audit(
+        "DECODE_QUEUED",
+        actor_id=actor,
+        target_type="evidence",
+        target_id=evidence.id,
+        metadata={
+            "sha256": sha,
+            "filename": f.filename,
+            "size": len(data),
+        },
     )
-    db.session.add(ev)
     db.session.commit()
-    task_dispatch.enqueue_decode(ev.id)
-    return jsonify({"evidence_id": str(ev.id), "status": "queued"}), 202
+
+    if os.environ.get("NYARAKA_ASYNC_JOBS", "1") == "1":
+        from nyaraka.services import task_dispatch
+        task_dispatch.enqueue_decode(str(evidence.id))
+
+    return jsonify(_evidence_repr(evidence)), 202
 
 
-@forensics_bp.get("/evidence/<evidence_id>")
+@bp.get("/evidence/<uuid:evidence_id>")
 @require_role("admin", "auditor")
-def get_evidence(evidence_id):
-    ev = db.session.get(Evidence, evidence_id)
-    if ev is None:
-        return error_response("NOT_FOUND", "evidence not found", 404)
-    mid = ev.matched_distribution_id
-    return jsonify({
-        "evidence_id": str(ev.id),
-        "storage_uri": ev.storage_uri,
-        "matched_distribution_id": str(mid) if mid is not None else None,
-        "confidence": ev.confidence,
-        "report": ev.report,
-    }), 200
-
+def get_evidence(evidence_id: UUID):
+    e = db.session.get(Evidence, evidence_id)
+    if not e:
+        return error_response(
+            "EVIDENCE_NOT_FOUND", f"evidence {evidence_id} not found", 404
+        )
+    return jsonify(_evidence_repr(e)), 200

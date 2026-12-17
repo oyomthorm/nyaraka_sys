@@ -1,3 +1,4 @@
+import os
 from uuid import UUID
 
 from flask import Blueprint, jsonify, request, send_file
@@ -7,7 +8,7 @@ from nyaraka.middleware.rbac import current_actor_id, require_role
 from nyaraka.models.distribution import Distribution
 from nyaraka.models.document import Document
 from nyaraka.models.recipient import Recipient
-from nyaraka.services import fingerprint, ledger, storage, task_dispatch
+from nyaraka.services import fingerprint, ledger, storage
 from nyaraka.services.errors import error_response
 from nyaraka_engine.registry import get_method
 
@@ -102,15 +103,14 @@ def distribute(doc_id: UUID):
     actor = current_actor_id()
     created: list[Distribution] = []
     for r in recipients:
-        payload_bytes = fingerprint.build(
-            recipient_id=r.id,
-            document_id=doc.id,
-            doc_hash=doc.original_hash,
-        )
+        # Placeholder - worker replaces with real AEAD-built payload.
+        # See docs/design/distribution-flow.md step 1 and security.md section 3:
+        # web must never hold NYARAKA_MASTER_KEY.
+        placeholder = f"pending:{r.id}:{doc.id}"
         dist = Distribution(
             document_id=doc.id,
             recipient_id=r.id,
-            fingerprint_payload=payload_bytes.hex(),
+            fingerprint_payload=placeholder,
             marking_method=method_name,
             status="pending",
         )
@@ -133,7 +133,9 @@ def distribute(doc_id: UUID):
         )
     db.session.commit()
 
-    task_dispatch.enqueue_mark([d.id for d in created])
+    if os.environ.get("NYARAKA_ASYNC_JOBS", "1") == "1":
+        from nyaraka.services import task_dispatch
+        task_dispatch.enqueue_mark([str(d.id) for d in created])
 
     return jsonify({
         "queued": len(created),

@@ -1,6 +1,6 @@
 from flask import Blueprint, jsonify, request
 
-from nyaraka.extensions import db
+from nyaraka.extensions import db, limiter
 from nyaraka.middleware.rbac import current_actor_id, require_role
 from nyaraka.models.document import Document
 from nyaraka.services import ledger, storage
@@ -20,6 +20,7 @@ def _doc_repr(doc: Document) -> dict:
 
 @bp.post("")
 @require_role("admin")
+@limiter.limit("20 per minute")
 def upload():
     if "file" not in request.files:
         return error_response("NO_FILE", "multipart field 'file' is required", 400)
