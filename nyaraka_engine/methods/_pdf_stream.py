@@ -253,3 +253,92 @@ def find_all_positioning_ops(content: bytes) -> list[dict]:
                 prev_numbers = []
     # Sort by op_start to preserve document order
     return sorted(results, key=lambda r: r["op_start"])
+
+def find_TJ_arrays(content: bytes) -> list[dict]:
+    """Find all TJ operators with their array byte offsets.
+
+    Returns list of dicts:
+      {op_start, op_end, arr_start, arr_end}
+    where arr_start = byte offset of '[', arr_end = byte after ']'.
+    """
+    results = []
+    last_array = None
+    for kind, val, start, end in tokenize(content):
+        if kind == "array":
+            last_array = (start, end)
+        elif kind == "operator" and val == "TJ" and last_array is not None:
+            results.append({
+                "op_start": start, "op_end": end,
+                "arr_start": last_array[0], "arr_end": last_array[1],
+            })
+            last_array = None
+        else:
+            last_array = None
+    return results
+
+
+def count_TJ_glyphs(arr_bytes: bytes) -> int:
+    """Count total glyphs across all hex strings in a TJ array."""
+    inner = arr_bytes[1:-1]
+    total = 0
+    for kind, val, start, end in tokenize(inner):
+        if kind == "hex":
+            total += (end - start - 2) // 2
+    return total
+
+
+def build_TJ_with_perturbations(arr_bytes: bytes, perturbations: dict[int, float]) -> bytes:
+    """Build new TJ array with kerning perturbations for specific glyphs.
+
+    perturbations: {glyph_idx_in_array: shift_in_kerning_units}
+      - glyph_idx = 0-based across all glyphs in the array (hex strings combined)
+      - shift is 1000ths of font size (PDF kerning units)
+      - positive = shift RIGHT, negative = LEFT
+    (PDF kerning is subtractive: a positive number in the array shifts
+     the cursor LEFT. We emit -(cumulative eps) as the kerning so the
+     net glyph shift is +eps.)
+
+    For a hex string <H...> with glyph perturbations, the hex is split at
+    each perturbed boundary. Kerning numbers are inserted so glyph k lands at
+    natural_position + eps_k. A number emitted between two glyphs k-1 and k
+    is (eps_k - eps_{k-1}) - the delta needed.
+
+    Assume: within a hex string, perturbations are per-glyph (relative to
+    the hex string's own start, not cumulative from prior hex strings).
+    This matches pymupdf insert_text output (one hex string per TJ array).
+    """
+    if not perturbations:
+        return arr_bytes
+
+    inner = arr_bytes[1:-1].strip()
+    items = []
+    glyph_idx = 0
+    for kind, val, start, end in tokenize(inner):
+        if kind == "hex":
+            n = (end - start - 2) // 2
+            items.append(("hex", inner[start:end], glyph_idx, n))
+            glyph_idx += n
+        elif kind == "number":
+            items.append(("num", inner[start:end], None, None))
+
+    out = [b"["]
+    for kind, tok_bytes, gstart, n_glyphs in items:
+        if kind == "num":
+            out.append(b" " + tok_bytes + b" ")
+        elif kind == "hex":
+            hex_chars = tok_bytes[1:-1]
+            prev_eps = 0.0
+            for i in range(n_glyphs):
+                gi = gstart + i
+                eps = perturbations.get(gi, 0.0)
+                delta = prev_eps - eps  # PDF kerning is subtractive
+                if abs(delta) > 1e-4:
+                    out.append(f"{delta:.2f} ".encode())
+                glyph_hex = hex_chars[i * 2 : (i + 1) * 2]
+                out.append(b"<" + glyph_hex + b"> ")
+                prev_eps = eps
+            # restore at end of hex string (for any subsequent glyphs)
+            if abs(prev_eps) > 1e-4:
+                out.append(f"{prev_eps:.2f} ".encode())
+    out.append(b"]")
+    return b"".join(out)
