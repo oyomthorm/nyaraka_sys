@@ -114,7 +114,10 @@ class PyMuPDFTextOcrMethod(WatermarkMethod):
         # own read (different resolution / segmentation) — union of
         # candidates across attempts catches residual OCR errors.
         # Per-attempt success ~15% → 25 attempts → ~98% overall.
-        for dpi in (250, 300, 350, 400, 500):
+        # 10 DPI x 7 psm = 70 OCR attempts per scan.
+        # v0.1.6 had 5x5=25 attempts → ~80% prod reliability (4/5).
+        # Doubled to ~70 attempts for higher coverage on tough payloads.
+        for dpi in (200, 250, 280, 300, 320, 350, 400, 450, 500, 600):
             try:
                 doc2 = pymupdf.open(watermarked_path)
                 try:
@@ -125,7 +128,7 @@ class PyMuPDFTextOcrMethod(WatermarkMethod):
             except Exception:
                 continue
 
-            for psm in (3, 4, 6, 11, 12):
+            for psm in (3, 4, 6, 7, 11, 12, 13):
                 cfg = (f"--psm {psm} --oem 1 "
                        f"-c tessedit_char_whitelist=0123456789abcdefNYR:")
                 try:
