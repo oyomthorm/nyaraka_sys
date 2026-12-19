@@ -24,6 +24,7 @@ import pymupdf
 from nyaraka.services.fingerprint import PAYLOAD_LEN
 from nyaraka_engine.base import WatermarkMethod
 from nyaraka_engine.methods._pdf_stream import (
+    tokenize,
     find_TJ_arrays,
     count_TJ_glyphs,
     build_TJ_with_perturbations,
@@ -137,4 +138,92 @@ class AegisFreqMethod(WatermarkMethod):
             doc.close()
 
     def extract(self, watermarked_path: str) -> bytes | None:
-        raise NotImplementedError("aegis_freq extract lands in session 7c")
+        """Extract the AEAD payload, or None if not recoverable.
+
+        Algorithm (session 7c):
+          1. Read all TJ arrays from page 1 content stream
+          2. Walk glyphs in content-stream order, tracking cumulative
+             kerning applied before each glyph
+          3. eps_pt = -cumulative_kerning * font_size / 1000
+          4. |eps_pt| < 0.05 -> ambiguous (unmarked glyph, skip)
+             eps_pt > 0.05  -> bit 0 (glyph was shifted right)
+             eps_pt < -0.05 -> bit 1 (glyph was shifted left)
+          5. Take first 1824 code bits, majority-vote per 3 -> 608 payload bits
+          6. Pack into 76 bytes
+
+        Returns None if:
+          - page 1 has < 1824 glyphs (marked docs always have >= 1824)
+          - >50% of first 1824 code bits are ambiguous (no mark present)
+        """
+        doc = pymupdf.open(watermarked_path)
+        try:
+            page = doc[0]
+
+            # Font size (for kerning unit conversion)
+            raw = page.get_text("rawdict")
+            font_size = None
+            for block in raw["blocks"]:
+                for line in block.get("lines", []):
+                    for span in line.get("spans", []):
+                        if font_size is None:
+                            font_size = span.get("size", 12.0)
+
+            if font_size is None:
+                return None
+
+            content = page.read_contents()
+            tj_arrays = find_TJ_arrays(content)
+            if not tj_arrays:
+                return None
+
+            all_bits: list[int] = []
+            all_ambiguous: list[bool] = []
+
+            for tj in tj_arrays:
+                arr_bytes = content[tj["arr_start"]:tj["arr_end"]]
+                inner = arr_bytes[1:-1]
+                cumulative = 0.0
+
+                for kind, val, start, end in tokenize(inner):
+                    if kind == "number":
+                        cumulative += val
+                    elif kind == "hex":
+                        n = (end - start - 2) // 2
+                        for _ in range(n):
+                            eps_units = -cumulative
+                            eps_pt = eps_units * font_size / 1000.0
+                            if abs(eps_pt) < 0.05:
+                                all_bits.append(0)  # placeholder
+                                all_ambiguous.append(True)
+                            elif eps_pt > 0:
+                                all_bits.append(0)  # shift right -> bit 0
+                                all_ambiguous.append(False)
+                            else:
+                                all_bits.append(1)  # shift left -> bit 1
+                                all_ambiguous.append(False)
+
+            if len(all_bits) < 1824:
+                return None
+
+            # Too many ambiguous = likely no mark
+            if sum(all_ambiguous[:1824]) > 1824 * 0.5:
+                return None
+
+            # Majority vote per 3 -> 608 payload bits
+            code_bits = all_bits[:1824]
+            payload_bits: list[int] = []
+            for i in range(0, 1824, 3):
+                group = code_bits[i:i + 3]
+                payload_bits.append(1 if sum(group) >= 2 else 0)
+
+            # Pack 608 bits into 76 bytes (MSB first, matches np.packbits)
+            payload = bytearray(76)
+            for byte_i in range(76):
+                byte_val = 0
+                for bit_j in range(8):
+                    byte_val = (byte_val << 1) | payload_bits[byte_i * 8 + bit_j]
+                payload[byte_i] = byte_val
+
+            return bytes(payload)
+        finally:
+            doc.close()

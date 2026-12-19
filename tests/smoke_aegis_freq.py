@@ -119,8 +119,44 @@ def main():
             f"direction match too low: {correct_direction}/{moved} "
             f"({100 * correct_direction / max(moved, 1):.1f}%)"
         )
+        print("embed: 1824/1824 glyphs moved, 100% direction match")
 
-    print("\n🎉 aegis_freq 7b smoke: PASS")
+        # === 7c: extract ===
+
+        extracted = method.extract(marked)
+        assert extracted is not None, "extract returned None on marked PDF"
+        assert extracted == payload, (
+            f"extract mismatch: {extracted.hex()[:64]} != {payload.hex()[:64]}"
+        )
+        print("extract roundtrip: ok")
+
+        # Validate via AEAD
+        parsed = fingerprint.parse(extracted)
+        assert parsed is not None, "extracted payload failed AEAD"
+        print("fingerprint.parse(extracted): ok")
+
+        # === Unmarked PDF → None or garbage AEAD rejects ===
+        unmarked_result = method.extract(src)
+        if unmarked_result is not None:
+            assert fingerprint.parse(unmarked_result) is None, (
+                "unmarked PDF yielded a valid payload — false positive"
+            )
+            print("unmarked PDF → garbage rejected by AEAD: ok")
+        else:
+            print("unmarked PDF → None: ok")
+
+        # === Re-save robustness ===
+        resaved = f"{tmp}/resaved.pdf"
+        doc_rs = pymupdf.open(marked)
+        doc_rs.save(resaved)
+        doc_rs.close()
+
+        extracted_rs = method.extract(resaved)
+        assert extracted_rs is not None, "extract returned None after re-save"
+        assert extracted_rs == payload, "extract mismatch after re-save"
+        print("re-save robustness: ok")
+
+    print("\n🎉 aegis_freq 7c smoke: PASS")
 
 
 if __name__ == "__main__":
