@@ -1,0 +1,558 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Nyaraka — User Manual</title>
+<style>
+  :root {
+    --bg: #f8fafc; --card: #ffffff; --ink: #0f172a; --muted: #64748b;
+    --line: #e2e8f0; --accent: #2563eb; --accent-2: #0ea5e9;
+    --good: #16a34a; --good-bg: #dcfce7;
+    --warn: #d97706; --warn-bg: #fef3c7;
+    --bad: #dc2626;  --bad-bg: #fee2e2;
+    --plan: #64748b; --plan-bg: #f1f5f9;
+    --code-bg: #0f172a; --code-fg: #e2e8f0;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+    background: var(--bg); color: var(--ink); line-height: 1.6; font-size: 15px;
+  }
+  .wrap { max-width: 1080px; margin: 0 auto; padding: 28px 24px 64px; }
+  header {
+    display: flex; align-items: flex-start; justify-content: space-between; gap: 16px;
+    border-bottom: 2px solid var(--line); padding-bottom: 20px; margin-bottom: 24px;
+  }
+  header h1 { margin: 0; font-size: 28px; letter-spacing: -0.02em; }
+  header .sub { color: var(--muted); font-size: 14px; margin-top: 4px; }
+  .badge { display: inline-block; padding: 3px 10px; border-radius: 999px; font-size: 12px;
+    font-weight: 600; background: var(--accent); color: white; }
+  h2 { font-size: 20px; margin: 40px 0 14px; padding-bottom: 8px;
+    border-bottom: 1px solid var(--line); letter-spacing: -0.01em; }
+  h3 { font-size: 16px; margin: 22px 0 8px; }
+  p { margin: 8px 0 12px; }
+  .lead { font-size: 16px; }
+  .muted { color: var(--muted); font-size: 13px; }
+  .card { background: var(--card); border: 1px solid var(--line);
+    border-radius: 10px; padding: 20px; margin: 14px 0;
+    box-shadow: 0 1px 2px rgba(0,0,0,0.03); }
+  .grid { display: grid; gap: 14px; }
+  .grid.cols-2 { grid-template-columns: 1fr 1fr; }
+  .grid.cols-3 { grid-template-columns: repeat(3, 1fr); }
+  .grid.cols-4 { grid-template-columns: repeat(4, 1fr); }
+  @media (max-width: 800px) {
+    .grid.cols-2, .grid.cols-3, .grid.cols-4 { grid-template-columns: 1fr; }
+    header { flex-direction: column; }
+  }
+  .stat { text-align: center; padding: 14px; }
+  .stat .n { font-size: 28px; font-weight: 700; color: var(--accent); letter-spacing: -0.02em; }
+  .stat .l { font-size: 11px; color: var(--muted); text-transform: uppercase;
+    letter-spacing: 0.05em; margin-top: 4px; }
+  .stat.good .n { color: var(--good); }
+  table { width: 100%; border-collapse: collapse; margin: 10px 0; font-size: 14px; }
+  th, td { text-align: left; padding: 9px 12px; border-bottom: 1px solid var(--line);
+    vertical-align: top; }
+  th { font-weight: 600; background: #f8fafc; font-size: 11px; text-transform: uppercase;
+    letter-spacing: 0.05em; color: var(--muted); }
+  td code { font-size: 12px; }
+  .pill { display: inline-block; padding: 2px 8px; border-radius: 6px; font-size: 11px;
+    font-weight: 600; letter-spacing: 0.02em; }
+  .pill.good { background: var(--good-bg); color: var(--good); }
+  .pill.warn { background: var(--warn-bg); color: var(--warn); }
+  .pill.bad  { background: var(--bad-bg);  color: var(--bad); }
+  .pill.plan { background: var(--plan-bg); color: var(--plan); }
+  code { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+    background: #f1f5f9; padding: 1px 5px; border-radius: 4px; font-size: 13px; }
+  pre { background: var(--code-bg); color: var(--code-fg); padding: 16px;
+    border-radius: 8px; overflow-x: auto; font-size: 13px; line-height: 1.5; margin: 12px 0; }
+  pre code { background: transparent; padding: 0; color: inherit; font-size: inherit; }
+  .callout { border-left: 4px solid var(--accent); background: #eff6ff;
+    padding: 14px 18px; border-radius: 6px; margin: 14px 0; }
+  .callout.warn { border-left-color: var(--warn); background: var(--warn-bg); }
+  .callout.good { border-left-color: var(--good); background: var(--good-bg); }
+  .callout strong { display: block; margin-bottom: 4px; }
+  svg { display: block; margin: 14px auto; max-width: 100%; height: auto; }
+  .svg-label { font-family: -apple-system, system-ui, sans-serif; font-size: 11px;
+    fill: var(--ink); }
+  .svg-mono { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 10px;
+    fill: var(--ink); }
+  .svg-box { fill: white; stroke: var(--line); stroke-width: 1.5; }
+  .svg-box.accent { fill: #eff6ff; stroke: var(--accent); }
+  .svg-box.good   { fill: var(--good-bg); stroke: var(--good); }
+  .svg-box.warn   { fill: var(--warn-bg); stroke: var(--warn); }
+  footer { margin-top: 56px; padding-top: 24px; border-top: 1px solid var(--line);
+    color: var(--muted); font-size: 12px; text-align: center; }
+  ul { margin: 8px 0; padding-left: 22px; }
+  li { margin: 4px 0; }
+  .toc { display: flex; flex-wrap: wrap; gap: 8px; margin: 16px 0 0; }
+  .toc a { color: var(--accent); text-decoration: none; font-size: 13px;
+    padding: 4px 10px; border: 1px solid var(--line); border-radius: 6px; background: white; }
+  .toc a:hover { background: #eff6ff; }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<header>
+  <div>
+    <h1>Nyaraka</h1>
+    <div class="sub">Forensic document distribution &amp; leak attribution</div>
+  </div>
+  <div style="text-align:right">
+    <span class="badge">v0.1.7</span>
+    <div class="sub" style="margin-top:6px">User manual · December 2026</div>
+  </div>
+</header>
+
+<p class="lead">
+  Nyaraka fingerprints every distributed document so a leaked copy can be traced
+  back to a single recipient — with cryptographic certainty. You upload a master,
+  Nyaraka creates a unique watermarked copy per recipient, and if one leaks you can
+  prove which copy came from which recipient.
+</p>
+<p class="muted">
+  Not a DRM system. Not a tracker. A forensic tool: it doesn't prevent copying, and
+  it can't tell you <em>when</em> a leak happened. It answers one question —
+  <strong>whose copy was this?</strong> — with an auditable, cryptographically
+  verifiable answer.
+</p>
+
+<div class="toc">
+  <a href="#how">How distribution works</a>
+  <a href="#arch">Architecture</a>
+  <a href="#security">Security model</a>
+  <a href="#threats">Threat matrix</a>
+  <a href="#methods">Watermark methods</a>
+  <a href="#services">The stack</a>
+  <a href="#state">Validated state</a>
+  <a href="#start">Quick start</a>
+  <a href="#limits">Limitations</a>
+</div>
+
+<h2 id="how">How distribution works</h2>
+<p>
+  The flow is designed so that no single server ever holds both the master document
+  and the master encryption key at the same time. Upload happens on the web tier
+  (no key). Marking happens on an isolated worker (has key). The two talk only
+  through a task queue.
+</p>
+
+<svg viewBox="0 0 900 200" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#64748b"/>
+    </marker>
+  </defs>
+  <g font-family="-apple-system, system-ui, sans-serif" font-size="11" fill="#0f172a">
+    <rect x="8" y="30" width="112" height="54" rx="8" class="svg-box accent"/>
+    <text x="64" y="50" text-anchor="middle" font-weight="600">Upload master</text>
+    <text x="64" y="68" text-anchor="middle" font-size="10" fill="#64748b">/documents</text>
+
+    <rect x="140" y="30" width="112" height="54" rx="8" class="svg-box accent"/>
+    <text x="196" y="50" text-anchor="middle" font-weight="600">Add recipient</text>
+    <text x="196" y="68" text-anchor="middle" font-size="10" fill="#64748b">/recipients</text>
+
+    <rect x="272" y="30" width="112" height="54" rx="8" class="svg-box accent"/>
+    <text x="328" y="50" text-anchor="middle" font-weight="600">Distribute</text>
+    <text x="328" y="68" text-anchor="middle" font-size="10" fill="#64748b">/distribute</text>
+
+    <rect x="404" y="20" width="128" height="74" rx="8" class="svg-box good"/>
+    <text x="468" y="42" text-anchor="middle" font-weight="600">Mark worker</text>
+    <text x="468" y="57" text-anchor="middle" font-size="10" fill="#16a34a">has master key</text>
+    <text x="468" y="71" text-anchor="middle" font-size="10" fill="#64748b">builds payload</text>
+    <text x="468" y="85" text-anchor="middle" font-size="10" fill="#64748b">embeds mark</text>
+
+    <rect x="552" y="30" width="112" height="54" rx="8" class="svg-box accent"/>
+    <text x="608" y="50" text-anchor="middle" font-weight="600">Download</text>
+    <text x="608" y="68" text-anchor="middle" font-size="10" fill="#64748b">/download/&lt;id&gt;</text>
+
+    <rect x="684" y="30" width="88" height="54" rx="8" class="svg-box warn"/>
+    <text x="728" y="50" text-anchor="middle" font-weight="600">Leak</text>
+    <text x="728" y="68" text-anchor="middle" font-size="10" fill="#d97706">escapes</text>
+
+    <rect x="792" y="30" width="100" height="54" rx="8" class="svg-box accent"/>
+    <text x="842" y="50" text-anchor="middle" font-weight="600">Forensics</text>
+    <text x="842" y="68" text-anchor="middle" font-size="10" fill="#64748b">/forensics/decode</text>
+
+    <line x1="122" y1="57" x2="138" y2="57" stroke="#64748b" stroke-width="1.5" marker-end="url(#arr)"/>
+    <line x1="254" y1="57" x2="270" y2="57" stroke="#64748b" stroke-width="1.5" marker-end="url(#arr)"/>
+    <line x1="386" y1="57" x2="402" y2="57" stroke="#64748b" stroke-width="1.5" marker-end="url(#arr)"/>
+    <line x1="534" y1="57" x2="550" y2="57" stroke="#64748b" stroke-width="1.5" marker-end="url(#arr)"/>
+    <line x1="666" y1="57" x2="682" y2="57" stroke="#64748b" stroke-width="1.5" marker-end="url(#arr)"/>
+    <line x1="774" y1="57" x2="790" y2="57" stroke="#64748b" stroke-width="1.5" marker-end="url(#arr)"/>
+
+    <text x="468" y="120" text-anchor="middle" font-size="11" fill="#64748b">Decode worker scans every mark, matches the payload, returns attribution</text>
+    <rect x="404" y="130" width="128" height="40" rx="8" class="svg-box good"/>
+    <text x="468" y="149" text-anchor="middle" font-weight="600" font-size="11">Decode worker</text>
+    <text x="468" y="163" text-anchor="middle" font-size="10" fill="#16a34a">has master key</text>
+    <line x1="842" y1="84" x2="842" y2="150" stroke="#64748b" stroke-width="1.5" stroke-dasharray="4 3"/>
+    <line x1="842" y1="150" x2="536" y2="150" stroke="#64748b" stroke-width="1.5" stroke-dasharray="4 3" marker-end="url(#arr)"/>
+    <text x="700" y="145" text-anchor="middle" font-size="10" fill="#64748b">task</text>
+  </g>
+</svg>
+
+<p class="muted">
+  The result of <code>POST /forensics/decode</code> is either
+  <span class="pill good">confidence=high</span> (payload verified, recipient matched),
+  <span class="pill warn">medium/low</span> (partial evidence),
+  or <span class="pill bad">none</span> (no payload recovered). A wrong answer is
+  never returned — the AEAD tag of the fingerprint rejects any tampered or
+  accidentally-matched candidate.
+</p>
+
+<h2 id="arch">Architecture — 8 services, one trust boundary</h2>
+
+<svg viewBox="0 0 720 420" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <marker id="arr2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#64748b"/>
+    </marker>
+  </defs>
+  <g font-family="-apple-system, system-ui, sans-serif" font-size="11" fill="#0f172a">
+    <rect x="20" y="10" width="680" height="46" rx="8" class="svg-box accent"/>
+    <text x="360" y="30" text-anchor="middle" font-weight="600">Presentation · admin console + REST API</text>
+    <text x="360" y="46" text-anchor="middle" font-size="10" fill="#64748b">https://localhost/ · /auth/* · /documents/* · /recipients/* · /forensics/*</text>
+
+    <line x1="360" y1="56" x2="360" y2="72" stroke="#64748b" stroke-width="1.5" marker-end="url(#arr2)"/>
+    <text x="380" y="70" font-size="10" fill="#64748b">HTTPS + JWT</text>
+
+    <rect x="20" y="74" width="680" height="62" rx="8" class="svg-box"/>
+    <text x="360" y="94" text-anchor="middle" font-weight="600">Flask control plane (nyaraka-web)</text>
+    <text x="360" y="112" text-anchor="middle" font-size="10" fill="#64748b">auth · documents · recipients · distribution · forensics</text>
+    <text x="360" y="127" text-anchor="middle" font-size="10" fill="#64748b">RBAC · rate limiter · audit logger</text>
+
+    <line x1="180" y1="136" x2="180" y2="162" stroke="#64748b" stroke-width="1.5" marker-end="url(#arr2)"/>
+    <line x1="360" y1="136" x2="360" y2="162" stroke="#64748b" stroke-width="1.5" marker-end="url(#arr2)"/>
+    <line x1="540" y1="136" x2="540" y2="162" stroke="#64748b" stroke-width="1.5" marker-end="url(#arr2)"/>
+
+    <rect x="40" y="164" width="280" height="52" rx="8" class="svg-box"/>
+    <text x="180" y="184" text-anchor="middle" font-weight="600">PostgreSQL 16</text>
+    <text x="180" y="200" text-anchor="middle" font-size="10" fill="#64748b">documents · recipients · distributions · audit chain</text>
+
+    <rect x="340" y="164" width="180" height="52" rx="8" class="svg-box"/>
+    <text x="430" y="184" text-anchor="middle" font-weight="600">Redis 7</text>
+    <text x="430" y="200" text-anchor="middle" font-size="10" fill="#64748b">task broker</text>
+
+    <rect x="540" y="164" width="160" height="52" rx="8" class="svg-box"/>
+    <text x="620" y="184" text-anchor="middle" font-weight="600">Storage</text>
+    <text x="620" y="200" text-anchor="middle" font-size="10" fill="#64748b">masters · distributed · evidence</text>
+
+    <line x1="430" y1="216" x2="430" y2="252" stroke="#64748b" stroke-width="1.5" marker-end="url(#arr2)"/>
+    <text x="450" y="238" font-size="10" fill="#64748b">enqueue task</text>
+
+    <rect x="20" y="254" width="680" height="82" rx="8" class="svg-box good"/>
+    <text x="360" y="274" text-anchor="middle" font-weight="600">Celery workers (nyaraka-mark, nyaraka-decode)</text>
+    <text x="360" y="292" text-anchor="middle" font-size="10" fill="#16a34a">has NYARAKA_MASTER_KEY</text>
+    <text x="360" y="308" text-anchor="middle" font-size="10" fill="#64748b">builds/parses AEAD-encrypted fingerprints</text>
+    <text x="360" y="326" text-anchor="middle" font-size="10" fill="#64748b">mark → embed · decode → extract + match + record</text>
+
+    <line x1="360" y1="336" x2="360" y2="362" stroke="#64748b" stroke-width="1.5" marker-end="url(#arr2)"/>
+
+    <rect x="20" y="364" width="680" height="46" rx="8" class="svg-box accent"/>
+    <text x="360" y="384" text-anchor="middle" font-weight="600">Watermark engine (5 methods)</text>
+    <text x="360" y="400" text-anchor="middle" font-size="10" fill="#64748b">dct_page_image · pymupdf_text · pymupdf_text_ocr · homoglyph · aegis_freq (7b)</text>
+  </g>
+</svg>
+
+<p class="muted">
+  The control plane (Flask) has <strong>no access</strong> to the master key — it can
+  create task rows and enqueue work, but it cannot build or parse a fingerprint. The
+  master key exists only inside the worker containers. This is a code-level boundary,
+  not just a deployment convention — verified in
+  <code>docs/security.md</code> §3.
+</p>
+
+<h2 id="security">Security model</h2>
+
+<svg viewBox="0 0 720 280" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <marker id="arr3" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#dc2626"/>
+    </marker>
+  </defs>
+  <g font-family="-apple-system, system-ui, sans-serif" font-size="11" fill="#0f172a">
+    <rect x="240" y="8" width="240" height="46" rx="8" class="svg-box warn"/>
+    <text x="360" y="28" text-anchor="middle" font-weight="600">🌐 Internet — untrusted</text>
+    <text x="360" y="44" text-anchor="middle" font-size="10" fill="#64748b">recipient, attacker, leak site</text>
+
+    <line x1="360" y1="54" x2="360" y2="80" stroke="#dc2626" stroke-width="1.5" marker-end="url(#arr3)"/>
+    <text x="380" y="72" font-size="10" fill="#dc2626">TLS · JWT · RBAC · rate limit</text>
+
+    <rect x="180" y="82" width="360" height="46" rx="8" class="svg-box accent"/>
+    <text x="360" y="102" text-anchor="middle" font-weight="600">nginx :443 — public zone</text>
+    <text x="360" y="118" text-anchor="middle" font-size="10" fill="#64748b">TLS termination · reverse proxy · /flower basic auth</text>
+
+    <line x1="360" y1="128" x2="360" y2="150" stroke="#64748b" stroke-width="1.5" marker-end="url(#arr3)"/>
+
+    <rect x="20" y="152" width="680" height="110" rx="8" class="svg-box good"/>
+    <text x="360" y="172" text-anchor="middle" font-weight="600">PRIVATE ZONE — no external ports</text>
+
+    <rect x="40" y="184" width="200" height="62" rx="6" class="svg-box"/>
+    <text x="140" y="204" text-anchor="middle" font-weight="600">nyaraka-web</text>
+    <text x="140" y="220" text-anchor="middle" font-size="10" fill="#64748b">Flask · gunicorn</text>
+    <text x="140" y="234" text-anchor="middle" font-size="10" fill="#16a34a">NO master key</text>
+
+    <rect x="260" y="184" width="200" height="62" rx="6" class="svg-box good"/>
+    <text x="360" y="204" text-anchor="middle" font-weight="600">workers (mark · decode)</text>
+    <text x="360" y="220" text-anchor="middle" font-size="10" fill="#64748b">Celery</text>
+    <text x="360" y="234" text-anchor="middle" font-size="10" fill="#16a34a">HAS master key</text>
+
+    <rect x="480" y="184" width="200" height="62" rx="6" class="svg-box"/>
+    <text x="580" y="204" text-anchor="middle" font-weight="600">db · redis · storage</text>
+    <text x="580" y="220" text-anchor="middle" font-size="10" fill="#64748b">ledger · broker · files</text>
+    <text x="580" y="234" text-anchor="middle" font-size="10" fill="#16a34a">append-only audit</text>
+  </g>
+</svg>
+
+<h3>The three properties that make attribution trustworthy</h3>
+
+<div class="grid cols-3">
+  <div class="card">
+    <h3 style="margin-top:0">🔐 Key isolation</h3>
+    <p class="muted" style="font-size:13px">
+      The master key that encrypts fingerprints exists only in the workers. A
+      compromised web server cannot read or forge any recipient's mark. This is
+      enforced by code absence — <code>nyaraka-web</code> has no import path to
+      <code>fingerprint.build()</code>.
+    </p>
+  </div>
+  <div class="card">
+    <h3 style="margin-top:0">⛓️ Hash-chained ledger</h3>
+    <p class="muted" style="font-size:13px">
+      Every distribution writes a row whose hash includes the previous row's hash.
+      The DB role has <code>INSERT</code>-only privileges on <code>audit_log</code>.
+      <em>Tampering with any row breaks the chain</em> at that row — detected by
+      the nightly verify job.
+    </p>
+  </div>
+  <div class="card">
+    <h3 style="margin-top:0">📋 Fail-safe forensics</h3>
+    <p class="muted" style="font-size:13px">
+      Every decode attempt (success or failure) writes an audit row. Rate-limited
+      to 20/hour/user, 200/day/org. A recipient who strips the mark creates a
+      <code>doc_hash_prefix</code> mismatch — which is itself an auditable fact.
+    </p>
+  </div>
+</div>
+
+<h3 id="threats">Threat matrix (T1–T6)</h3>
+
+<table>
+  <thead>
+    <tr>
+      <th style="width:40px">#</th>
+      <th>Threat</th>
+      <th>Mitigation</th>
+      <th style="width:120px">Status</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td><strong>T1</strong></td>
+      <td>Recipient decodes their own mark</td>
+      <td>Payload is AES-256-GCM encrypted; key not on recipient side. Random bytes — no magic header, no version tag.</td>
+      <td><span class="pill good">CLOSED</span></td>
+    </tr>
+    <tr>
+      <td><strong>T2</strong></td>
+      <td>Recipient <em>detects</em> Nyaraka marking</td>
+      <td><code>dct_page_image</code> — no text layer, no visual anomaly. Page 1 becomes image. Only a signal-aware detector with our exact DCT geometry could see it.</td>
+      <td><span class="pill good">CLOSED</span> <span class="muted">(dct_page_image)</span></td>
+    </tr>
+    <tr>
+      <td><strong>T2'</strong></td>
+      <td>(same, other methods)</td>
+      <td><code>pymupdf_text</code> / <code>pymupdf_text_ocr</code> / <code>homoglyph</code> leave a visible mark. Trade-off: text-searchable + print-scan tolerance vs. covertness.</td>
+      <td><span class="pill warn">OPEN</span> <span class="muted">(by design)</span></td>
+    </tr>
+    <tr>
+      <td><strong>T3</strong></td>
+      <td>Recipient strips mark before leaking</td>
+      <td>Payload carries a <code>doc_hash_prefix</code> bound to the issued copy. Stripping the mark leaves the metadata mismatch — provable alteration.</td>
+      <td><span class="pill good">CLOSED</span></td>
+    </tr>
+    <tr>
+      <td><strong>T4</strong></td>
+      <td>Recipient forges another recipient's mark</td>
+      <td>AEAD tag requires the master key to produce a valid tag. Even with a leaked payload, a forged recipient tag won't decrypt.</td>
+      <td><span class="pill good">CLOSED</span></td>
+    </tr>
+    <tr>
+      <td><strong>T5</strong></td>
+      <td>Two recipients collude to hide their fingerprints</td>
+      <td>Coded fingerprints (Tardos / ECC) with redundancy are planned for v0.2. In v0.1 each copy carries one payload in one location — diffing two copies reveals the position.</td>
+      <td><span class="pill plan">PLANNED · v0.2</span></td>
+    </tr>
+    <tr>
+      <td><strong>T6</strong></td>
+      <td>Insider with master key runs trial decodes</td>
+      <td>Rate-limited (20/hr/user), fully audited (every attempt), and the master key is never on the web tier. An insider who shells into the mark worker can still decrypt — auditable but not preventable.</td>
+      <td><span class="pill warn">PARTIAL</span></td>
+    </tr>
+  </tbody>
+</table>
+
+<div class="callout good">
+  <strong>What "code-enforced" means</strong>
+  The <code>security.md</code> §3 claim ("nyaraka-web never has NYARAKA_MASTER_KEY")
+  is not just a docstring. The <code>distribution.py</code> blueprint used to call
+  <code>fingerprint.build()</code> directly — that path is gone. Web creates rows
+  with a <code>pending:&lt;rid&gt;:&lt;did&gt;</code> placeholder; the mark worker
+  replaces it with the real AEAD-built payload. The isolation boundary is now a
+  code-level invariant, not a deployment convention.
+</div>
+
+<h2 id="methods">Watermark methods</h2>
+
+<table>
+  <thead>
+    <tr>
+      <th>Method</th>
+      <th>Covert?</th>
+      <th>Text searchable?</th>
+      <th>Survives print+scan?</th>
+      <th>Status</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td><code>dct_page_image</code></td>
+      <td><span class="pill good">YES</span></td>
+      <td><span class="pill bad">No</span> (page 1 → image)</td>
+      <td><span class="pill bad">No</span> (heavy re-render kills DCT)</td>
+      <td><span class="pill good">Production</span></td>
+    </tr>
+    <tr>
+      <td><code>pymupdf_text</code></td>
+      <td><span class="pill bad">No</span></td>
+      <td><span class="pill good">Yes</span></td>
+      <td><span class="pill bad">No</span> (invisible hex doesn't print)</td>
+      <td><span class="pill good">Production</span></td>
+    </tr>
+    <tr>
+      <td><code>pymupdf_text_ocr</code></td>
+      <td><span class="pill bad">No</span></td>
+      <td><span class="pill good">Yes</span></td>
+      <td><span class="pill good">Yes</span> (via OCR, ~9/10 runs)</td>
+      <td><span class="pill good">Production</span></td>
+    </tr>
+    <tr>
+      <td><code>homoglyph</code></td>
+      <td><span class="pill bad">No</span></td>
+      <td><span class="pill good">Yes</span></td>
+      <td><span class="pill bad">No</span> (plain-text only)</td>
+      <td><span class="pill good">Production</span></td>
+    </tr>
+    <tr>
+      <td><code>aegis_freq</code></td>
+      <td><span class="pill good">YES</span></td>
+      <td><span class="pill good">Yes</span> (planned)</td>
+      <td><span class="pill plan">TBD</span></td>
+      <td><span class="pill warn">In development · 7b</span></td>
+    </tr>
+  </tbody>
+</table>
+
+<div class="callout warn">
+  <strong>aegis_freq is not yet usable end-to-end.</strong>
+  Session 7b (embed via TJ kerning) landed — marking works. Session 7c (extract,
+  majority vote, robustness) and 7d (registry wire-up, e2e) are pending. Until
+  then, use <code>dct_page_image</code> for the covert case or
+  <code>pymupdf_text_ocr</code> for the text-searchable case.
+</div>
+
+<h2 id="services">The stack — 8 containers</h2>
+
+<div class="grid cols-4">
+  <div class="card stat"><div class="n">1</div><div class="l">nyaraka-web · Flask + gunicorn :5050</div></div>
+  <div class="card stat"><div class="n">2</div><div class="l">nyaraka-mark · Celery worker</div></div>
+  <div class="card stat"><div class="n">3</div><div class="l">nyaraka-decode · Celery worker</div></div>
+  <div class="card stat"><div class="n">4</div><div class="l">nyaraka-beat · scheduler</div></div>
+  <div class="card stat"><div class="n">5</div><div class="l">nyaraka-flower · task monitor</div></div>
+  <div class="card stat"><div class="n">6</div><div class="l">nyaraka-gateway · nginx :443</div></div>
+  <div class="card stat"><div class="n">7</div><div class="l">nyaraka-db · PostgreSQL 16</div></div>
+  <div class="card stat"><div class="n">8</div><div class="l">nyaraka-redis · Redis 7</div></div>
+</div>
+
+<h2 id="state">Validated state (v0.1.7)</h2>
+
+<div class="grid cols-4">
+  <div class="card stat good"><div class="n">16/16</div><div class="l">dev smoke tests</div></div>
+  <div class="card stat good"><div class="n">8/8</div><div class="l">services healthy</div></div>
+  <div class="card stat good"><div class="n">9/10</div><div class="l">OCR e2e (dev &amp; prod)</div></div>
+  <div class="card stat good"><div class="n">OK</div><div class="l">audit chain verified</div></div>
+</div>
+
+<p class="muted">
+  The prod e2e walks: login → upload → recipient → distribute with
+  <code>dct_page_image</code> → Redis dispatch → mark worker (builds payload with
+  key) → download marked copy → T2 check (page 1 text empty) → forensics decode →
+  <strong>confidence=high</strong> + recipient matched.
+</p>
+
+<h2 id="start">Quick start</h2>
+
+<p>Dev (Windows, native Postgres + `.venv`):</p>
+<pre><code>cd D:\Dev_Apps\nyaraka_sys
+. .\dev-env.ps1                       # load env, define helpers
+$env:NYARAKA_RATELIMIT_ENABLED = "0"
+python tests\smoke_pymupdf_text_ocr.py # engine-only test
+python tests\smoke_e2e.py              # full workflow (dev)</code></pre>
+
+<p>Prod (Docker Compose):</p>
+<pre><code>docker compose --env-file .env.prod -f docker-compose.prod.yml up -d
+Start-Sleep -Seconds 30
+docker compose --env-file .env.prod -f docker-compose.prod.yml ps   # 8 healthy
+
+# Admin console (self-signed cert → click through warning)
+start https://localhost/
+# admin@nyaraka.local / ChangeMe123!  (set via flask nyaraka create-admin)
+
+# Full lifecycle via CLI
+python tests\smoke_prod_e2e.py</code></pre>
+
+<p>End-to-end API path:</p>
+<pre><code>POST /auth/login               → JWT (Bearer)
+POST /documents                → upload master PDF
+POST /recipients               → add recipient (name, email)
+POST /documents/{id}/distribute → {"recipient_ids":[...], "method":"dct_page_image"}
+GET  /documents/{id}/distributions  → poll until status=done
+GET  /download/{dist_id}       → download the marked copy
+POST /forensics/decode         → submit a leaked file
+GET  /forensics/evidence/{id}  → confidence + attribution report</code></pre>
+
+<h2 id="limits">Honest limitations</h2>
+
+<ul>
+  <li><strong>Collusion (T5).</strong> Two recipients diffing their copies can
+    identify the mark position in v0.1. Coded fingerprints (Tardos / ECC) with
+    redundancy are the v0.2 fix.</li>
+  <li><strong>Insider with the master key.</strong> A root shell in the marking
+    worker can decrypt any stored payload. Detectable via audit (every attempt is
+    logged), not preventable. Mitigated by rotating the master key annually
+    (dual-key overlap).</li>
+  <li><strong>Print+scan reliability is ~90%, not 100%.</strong> The
+    <code>pymupdf_text_ocr</code> method recovers the hex from OCR at 9/10 runs.
+    Failure returns <code>confidence=none</code> — detectable, and a retry
+    recovers. For human-driven forensics, that's acceptable.</li>
+  <li><strong>Single-tenant.</strong> One deployment serves one organisation.
+    Multi-tenant isolation is v0.3.</li>
+  <li><strong>No HSM.</strong> The master key is a Docker secret. Hardware
+    security module integration is v0.3.</li>
+  <li><strong>S3/MinIO storage.</strong> Local volume storage only in v0.1.
+    S3/MinIO backend for scale-out is v0.2.</li>
+  <li><strong>aegis_freq is not usable.</strong> Marking works (7b), decoding
+    pending (7c). Use <code>dct_page_image</code> for covert marks until then.</li>
+</ul>
+
+<footer>
+  Nyaraka v0.1.7 · December 2026 · <code>github.com/oyomthorm/nyaraka_sys</code><br>
+  Docs: <code>docs/architecture.md</code> · <code>docs/security.md</code> ·
+  <code>docs/watermarking.md</code> · <code>docs/deployment.md</code> ·
+  <code>docs/operations.md</code>
+</footer>
+
+</div>
+</body>
+</html>
