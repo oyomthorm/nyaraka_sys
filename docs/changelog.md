@@ -4,6 +4,42 @@ All notable changes. Format: Keep a Changelog, versioning: SemVer.
 
 ## [Unreleased]
 
+### Batch 8e - `aegis_freq` real implementation (sessions 7a-7d)
+
+Real frequency-domain (kerning-based) watermark. Replaces the stub.
+
+Method:
+- 76-byte payload -> 608 bits -> 3x repetition -> 1824 code bits
+- bit[i] -> glyph[i] on page 1 in content-stream order
+- bit=0 -> +0.15pt shift right; bit=1 -> -0.15pt shift left
+- implemented via TJ kerning offsets (x-only) in the content stream
+- decode: walk kerning, recover sign per glyph, majority vote per 3
+
+New modules:
+- `nyaraka_engine/methods/_pdf_stream.py` - PDF content-stream parser:
+  tokenize, find Td/TD/Tm, find TJ arrays, build perturbations
+- `nyaraka_engine/methods/aegis_freq.py` - embed + extract
+
+Design notes:
+- "Hadamard [N, k] with N=3*608" in the original design doc is plain
+  3x repetition (no classical Hadamard matrix involved)
+- kerning is subtractive in PDF: positive number shifts cursor LEFT
+- page 1 must have >= 1824 glyphs (else ValueError with hint to use
+  pymupdf_text_ocr)
+- extract uses first span's font size for eps unit conversion
+
+Tests: smoke_pdf_stream.py (5 assertions), smoke_aegis_freq.py (embed
+direction 1824/1824 + extract roundtrip + re-save + unmarked),
+smoke_e2e_aegis.py (12-step in-process e2e), _prod_aegis_e2e.py (HTTPS).
+
+Limitations (v0.2 targets):
+- Crop survival: 3x repetition doesn't interleave copies across page -
+  losing >50% of glyphs kills majority vote. Real Hadamard or
+  spread-across-page would help.
+- Pre-existing kerning in source PDFs: ignored (works for clean PDFs).
+- Mixed fonts: uses first span's font size globally.
+- Mild re-render not tested (re-save works).
+
 ### Batch 8d — `pymupdf_text_ocr` method (visible text, print-scan resilient)
 
 - New engine method `pymupdf_text_ocr` — closes the analog hole for text-based marks.
@@ -143,7 +179,6 @@ Test: `tests/smoke_prod_e2e.py` — full flow via HTTPS gateway.
 
 ### Planned
 
-- Real `aegis_freq` frequency-domain implementation (spread-spectrum, Hadamard)
 - Coded fingerprints (Tardos / ECC) for collusion resistance
 - S3/MinIO storage backend GA
 

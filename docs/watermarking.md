@@ -34,7 +34,7 @@ nyaraka.services.fingerprint (see 4).
         "dct_page_image": DctPageImageMethod(),  # v0.1 - covert, T2 closed
         "pymupdf_text":   PyMuPDFTextMethod(),   # v0.1 - detectable fallback
         "pymupdf_text_ocr": PyMuPDFTextOcrMethod(),  # v0.1.5 - visible hex, scan-tolerant
-        "aegis_freq":     AegisFreqMethod(),     # v0.2 stub, raises NotImplementedError
+        "aegis_freq":     AegisFreqMethod(),     # v0.1.8 - kerning-based, covert
         "homoglyph":      HomoglyphMethod(),     # v0.1 - text-only
     }
 
@@ -46,7 +46,7 @@ nyaraka.services.fingerprint (see 4).
 | Method | Covert? | Survives | Does NOT survive |
 |--------|---------|----------|-------------------|
 | dct_page_image | YES | PDF re-save, high-quality JPEG, mild crop | heavy re-render, print-scan, OCR |
-| aegis_freq | YES | PDF re-save, mild compression, crop | heavy re-render, print-scan |
+| aegis_freq | YES | PDF re-save | heavy re-render, print-scan, crop (v0.2: better) |
 | pymupdf_text | no | text extraction, copy | flattening, OCR |
 | pymupdf_text_ocr | no | text extraction, copy, print+scan (OCR), OCR | heavy crop, re-typeset, mark removal |
 | homoglyph | no | plain-text copy, HTML render | PDF (glyph encoded) |
@@ -93,7 +93,7 @@ Threats and mitigations:
 | # | Threat | Mitigation | Status |
 |---|--------|-----------|--------|
 | T1 | Recipient decodes their own mark | Payload is AEAD-encrypted; recipient has no key | OK |
-| T2 | Recipient detects Nyaraka marking | dct_page_image: no text layer, no visual anomaly; pymupdf_text: hex text extractable | OK (per method, see 4.2) |
+| T2 | Recipient detects Nyaraka marking | dct_page_image: no text layer, no visual anomaly; aegis_freq: sub-pixel kerning, imperceptible; pymupdf_text: hex text extractable | OK (per method, see 4.2) |
 | T3 | Recipient strips mark before leaking | Payload carries doc_hash_prefix; distributed_hash in ledger; strip = provable alteration | OK |
 | T4 | Recipient forges another recipient mark | AEAD tag requires master key | OK |
 | T5 | Two recipients diff copies to isolate mark | v2: coded fingerprints (ECC) with redundancy | Planned |
